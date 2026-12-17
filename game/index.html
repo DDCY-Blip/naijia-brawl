@@ -32,6 +32,7 @@
           </div>
         </div>
         <div class="bgm-now" id="bgm-now">♪ BGM：神经病之歌 · 播放中</div>
+        <div class="gp-status" id="gp-status">手柄：未连接（按下手柄任意键唤醒）</div>
         <div class="diff-row" id="diff-row">
           <span>AI 难度</span>
           <button class="chip" data-diff="easy">简单</button>
@@ -113,7 +114,7 @@
       <div id="overlay-pause" class="overlay hidden">
         <div class="overlay-box">
           <h2>暂停中</h2>
-          <p>Esc 继续 · F1 开关帧数调试层</p>
+          <p>Esc / 手柄 Start 继续 · F1 / 手柄 Back 开关帧数调试层<br>手柄：十字键选择 · A 确认 · B 返回</p>
           <div class="overlay-btns">
             <button class="btn primary" id="btn-resume">继续对战</button>
             <button class="btn ghost" id="btn-restart">重新开始这场</button>
@@ -172,6 +173,8 @@
             <table class="howto-table">
               <tr><td>P1</td><td><kbd>A</kbd><kbd>D</kbd> 移动 · <kbd>W</kbd> 跳 · <kbd>S</kbd> 防御 · <kbd>J</kbd> 普攻 · <kbd>K</kbd> 技能 · <kbd>L</kbd> 奥义 · <kbd>U</kbd> 奶遁 · <kbd>I</kbd> 添加剂 · <kbd>O</kbd> 奶伴</td></tr>
               <tr><td>P2</td><td><kbd>←</kbd><kbd>→</kbd> 移动 · <kbd>↑</kbd> 跳 · <kbd>↓</kbd> 防御 · <kbd>1</kbd> 普攻 · <kbd>2</kbd> 技能 · <kbd>3</kbd> 奥义 · <kbd>4</kbd> 奶遁 · <kbd>5</kbd> 添加剂 · <kbd>6</kbd> 奶伴</td></tr>
+              <tr><td>手柄</td><td>左摇杆 / 十字键 移动 · <kbd>↑</kbd> 跳 · <kbd>↓</kbd> 防御 · <kbd>A</kbd> 普攻 · <kbd>B</kbd> 技能 · <kbd>Y</kbd>/<kbd>RT</kbd> 奥义 · <kbd>X</kbd>/<kbd>LT</kbd> 奶遁 · <kbd>LB</kbd> 添加剂 · <kbd>RB</kbd> 奶伴 · <kbd>Start</kbd> 暂停 · <kbd>Back</kbd> 帧数调试层</td></tr>
+              <tr><td>手柄菜单</td><td>十字键 / 左摇杆 移动光标（长按连发）· <kbd>A</kbd>/<kbd>Start</kbd> 确认 · <kbd>B</kbd> 返回。支持标准布局手柄（XInput / DualShock / DualSense 等），与键盘可同时使用；双人模式按接入顺序 1 号手柄控 P1、2 号手柄控 P2，单人模式任意单个手柄控 P1，支持热插拔。</td></tr>
               <tr><td>通用</td><td><kbd>Esc</kbd> 暂停 · <kbd>F1</kbd> 帧数调试层（受击框 / 判定框 / 帧数面板）</td></tr>
             </table>
             <p style="margin-top:6px">奶鼠可以二段跳；奶粉按住“前 + K”出冲泡领域；奶蛋没壳时 K 变成硬壳重砸；奶蛙场上已有立牌时 K 变成换位。<b>角色转身与移动方向一致：</b>想朝另一侧出招就先按那个方向迈一步转身，被绕背时不会自动转身。</p>
@@ -239,6 +242,7 @@
 <script src="js/render.js"></script>
 <script src="js/clips.js"></script>
 <script src="js/audio.js"></script>
+<script src="js/gamepad.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

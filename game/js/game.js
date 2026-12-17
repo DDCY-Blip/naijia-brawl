@@ -55,6 +55,8 @@
   // ============================== 界面切换 ==============================
   function showScreen(name) {
     G.screen = name;
+    padFocusEl = null;
+    clearPadFocusRing();
     document.querySelectorAll('.screen').forEach(function (el) { el.classList.toggle('active', el.id === 'screen-' + name); });
     if (name !== 'battle') {
       if (G.ui.paused) { G.ui.paused = false; }
@@ -259,6 +261,7 @@
         if (e) {
           const ch = D.CHARS[e.charId];
           d.className = 'slot filled' + (interactive ? '' : ' static');
+          d.dataset.gpKey = 'slot:' + side + ':' + i;
           d.title = interactive ? '点击查看详情，点 × 移出' : '点击查看详情';
           d.innerHTML = '<span class="ord">' + ordTxt[i] + '</span>' + (interactive ? '<span class="rm" title="移出">×</span>' : '') +
             '<canvas width="64" height="64"></canvas><span class="nm">' + ch.name + '</span>';
@@ -289,6 +292,7 @@
       const it = D.ITEMS[id];
       const b = document.createElement('button');
       b.className = 'item-btn' + (curId === id ? ' on' : '');
+      b.dataset.gpKey = 'item:' + id;
       b.innerHTML = '<span class="dot" style="background:' + it.color + '"></span><span><b>' + it.name + '</b><span>' + it.desc + '</span></span>';
       b.addEventListener('click', function () {
         const sd = pickSide();
@@ -307,6 +311,7 @@
       const sm = D.SUMMONS[id];
       const b = document.createElement('button');
       b.className = 'item-btn summon-btn' + (curId === id ? ' on' : '');
+      b.dataset.gpKey = 'summon:' + id;
       b.innerHTML = '<span class="dot" style="background:' + sm.color + '"></span><span><b>' + sm.name + '</b><span>' + sm.desc + '</span></span>';
       b.addEventListener('click', function () {
         const sd = pickSide();
@@ -350,6 +355,7 @@
     $('btn-start-battle').disabled = !ready;
     $('btn-start-battle').style.opacity = ready ? '1' : '0.5';
     $('btn-start-battle').style.cursor = ready ? 'pointer' : 'not-allowed';
+    if (G.screen === 'select') syncPadFocus();
   }
 
   function bindSelect() {
@@ -404,6 +410,18 @@
       if (dir) { if (held[code]) res[m.act] = true; }
       else if (press[side][m.act]) res[m.act] = true;
     }
+    // 手柄：方向持续按住；按键取最近一次轮询到的新按下（边沿），与键盘可同时使用
+    const ps = padForSide(side);
+    if (ps) {
+      if (ps.held.left) res.left = true;
+      if (ps.held.right) res.right = true;
+      if (ps.held.up) res.up = true;
+      if (ps.held.down) res.down = true;
+    }
+    const pp = padPress[side];
+    if (pp) {
+      for (const act in pp) if (pp[act]) res[act] = true;
+    }
     return res;
   }
 
@@ -427,6 +445,9 @@
     G.ended = false; G.endDelay = 0; G.matchLog = [[], []];
     G.prevF = [G.battle.fighters[0], G.battle.fighters[1]];
     held = {}; press = [{}, {}];
+    padPress = [{}, {}];
+    padFocusEl = null; padFocusKey = '';
+    clearPadFocusRing();
     lastTs = 0; acc = 0;
     $('overlay-pause').classList.add('hidden');
     showScreen('battle');
@@ -439,7 +460,10 @@
     G.ui.paused = next;
     $('overlay-pause').classList.toggle('hidden', !next);
     press = [{}, {}];
-    if (next) held = {};
+    padPress = [{}, {}];
+    padFocusEl = null;
+    clearPadFocusRing();
+    if (next) { held = {}; padFocusKey = ''; }
     A.bgm(next ? 'pause' : 'battle');
     sfx(next ? 'ui' : 'select');
   }
@@ -459,6 +483,7 @@
     if (!b) return;
     const inArr = [buildCtrl(0), buildCtrl(1)];
     press = [{}, {}];
+    padPress = [{}, {}];
     if (b.phase === 'end') b.step(null); else b.step(inArr);
     // 音效
     const list = b.takeSfx();
@@ -730,11 +755,268 @@
     if (KEYMAP[code]) { delete held[code]; if (G.screen === 'battle') e.preventDefault(); }
   }
 
+  // ============================== 手柄（Gamepad API） ==============================
+  // 对战：标准布局手柄直接映射为 10 个动作（见 js/gamepad.js 与玩法说明）。
+  // 菜单：十字键 / 左摇杆移动光标（长按连发），A / Start 确认，B 返回。
+  // 第一个接入的手柄 = P1，第二个 = P2；单人模式只有 P2 槽位有手柄时也能控 P1。
+  const GP = window.NAIJIA_GAMEPAD || null;
+  const padTracker = GP ? GP.createTracker() : null;
+  let padState = { pads: [], slots: [null, null], connected: 0 };
+  let padPress = [{}, {}];
+  let padMenuScreen = '';
+  let padFocusEl = null, padFocusKey = '';
+  let padAudioTried = false;
+
+  function padForSide(side) {
+    if (!padState || !padState.slots) return null;
+    if (side === 1) return G.ui.mode === '2p' ? padState.slots[1] : null;
+    return padState.slots[0] || (G.ui.mode === '2p' ? null : padState.slots[1]);
+  }
+
+  function updatePadStatus() {
+    const el = $('gp-status'); if (!el) return;
+    const sl = padState && padState.slots ? padState.slots : [null, null];
+    let a = !!sl[0], b = !!sl[1];
+    if (G.ui.mode !== '2p' && !a && b) { a = true; b = false; } // 单人模式 P2 槽位的手柄接管 P1
+    const who = [];
+    if (a) who.push('P1');
+    if (b) who.push('P2');
+    const txt = who.length
+      ? ('手柄已连接：' + who.join(' / ') + ' · 菜单 A 确认 / B 返回 · 对战 Start 暂停')
+      : '手柄：未连接（按下手柄任意键唤醒）';
+    if (el.textContent !== txt) el.textContent = txt;
+    el.classList.toggle('on', who.length > 0);
+  }
+
+  function padModalEl() {
+    const list = document.querySelectorAll('.modal');
+    for (let i = 0; i < list.length; i++) if (!list[i].classList.contains('hidden')) return list[i];
+    return null;
+  }
+
+  function clearPadFocusRing() {
+    const list = document.querySelectorAll('.gp-focus');
+    for (let i = 0; i < list.length; i++) list[i].classList.remove('gp-focus');
+  }
+
+  function padVisible(el) {
+    if (!el || el.disabled) return false;
+    if (el.closest && el.closest('.hidden')) return false;
+    const cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    if (r && (r.width <= 0 || r.height <= 0)) return false;
+    return true;
+  }
+
+  function padMenuItems() {
+    let list;
+    if (G.screen === 'title') list = document.querySelectorAll('#screen-title button:not([disabled])');
+    else if (G.screen === 'select') list = document.querySelectorAll('#screen-select .char-card, #screen-select button:not([disabled]), #screen-select .slot.filled:not(.static)');
+    else if (G.screen === 'result') list = document.querySelectorAll('#screen-result button:not([disabled])');
+    else if (G.screen === 'battle') list = G.ui.paused ? document.querySelectorAll('#overlay-pause button:not([disabled])') : [];
+    else list = [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) if (padVisible(list[i])) out.push(list[i]);
+    return out;
+  }
+
+  function padFocusKeyOf(el) {
+    if (!el) return '';
+    if (el.id) return 'id:' + el.id;
+    const ds = el.dataset || {};
+    if (ds.gpKey) return ds.gpKey;
+    if (ds.cid) return 'card:' + ds.cid;
+    if (ds.diff) return 'diff:' + ds.diff;
+    return '';
+  }
+
+  function applyPadFocus(items, idx) {
+    clearPadFocusRing();
+    if (!items || !items[idx]) { padFocusEl = null; return null; }
+    padFocusEl = items[idx];
+    padFocusEl.classList.add('gp-focus');
+    padFocusKey = padFocusKeyOf(padFocusEl);
+    if (padFocusEl.scrollIntoView) {
+      try { padFocusEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* ignore */ }
+    }
+    // 选人页：光标落到角色卡时同步右侧详情
+    if (G.screen === 'select' && padFocusEl.classList.contains('char-card')) {
+      const cid = padFocusEl.getAttribute('data-cid');
+      if (cid && sel.infoId !== cid) { sel.infoId = cid; renderInfo(); }
+    }
+    return padFocusEl;
+  }
+
+  function ensurePadFocus() {
+    const items = padMenuItems();
+    if (!items.length) { clearPadFocusRing(); padFocusEl = null; return null; }
+    if (padFocusEl && items.indexOf(padFocusEl) >= 0) {
+      padFocusEl.classList.add('gp-focus');
+      return padFocusEl;
+    }
+    let idx = -1;
+    if (padFocusKey) {
+      for (let i = 0; i < items.length; i++) if (padFocusKeyOf(items[i]) === padFocusKey) { idx = i; break; }
+    }
+    if (idx < 0) idx = 0;
+    return applyPadFocus(items, idx);
+  }
+
+  // 选人页 DOM 重绘（槽位 / 添加剂 / 奶伴列表）后，把光标环找回来
+  function syncPadFocus() {
+    if (!padFocusKey) return;
+    const items = padMenuItems();
+    if (!items.length) return;
+    let found = null;
+    for (let i = 0; i < items.length; i++) if (padFocusKeyOf(items[i]) === padFocusKey) { found = items[i]; break; }
+    if (!found) found = items[0];
+    clearPadFocusRing();
+    padFocusEl = found;
+    found.classList.add('gp-focus');
+    padFocusKey = padFocusKeyOf(found);
+  }
+
+  // 按屏幕几何位置找当前光标在指定方向上最近的可选元素
+  function movePadFocus(dir) {
+    const items = padMenuItems();
+    if (!items.length) return;
+    let cur = null;
+    if (padFocusEl && items.indexOf(padFocusEl) >= 0) cur = padFocusEl;
+    if (!cur) { ensurePadFocus(); return; }
+    const cr = cur.getBoundingClientRect();
+    const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
+    let bestIdx = -1, bestScore = Infinity;
+    for (let i = 0; i < items.length; i++) {
+      const el = items[i];
+      if (el === cur) continue;
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const dx = x - cx, dy = y - cy;
+      let primary, perp;
+      if (dir === 'left') { if (dx > -8) continue; primary = -dx; perp = Math.abs(dy); }
+      else if (dir === 'right') { if (dx < 8) continue; primary = dx; perp = Math.abs(dy); }
+      else if (dir === 'up') { if (dy > -8) continue; primary = -dy; perp = Math.abs(dx); }
+      else { if (dy < 8) continue; primary = dy; perp = Math.abs(dx); }
+      const score = primary + perp * 2.2;
+      if (score < bestScore) { bestScore = score; bestIdx = i; }
+    }
+    if (bestIdx >= 0) applyPadFocus(items, bestIdx);
+  }
+
+  function activatePadFocus() {
+    const el = ensurePadFocus();
+    if (!el || el.disabled) return false;
+    el.click();
+    return true;
+  }
+
+  function padGoBack() {
+    if (G.screen === 'select') {
+      const el = $('btn-back-title');
+      if (el) { el.click(); return true; }
+    }
+    if (G.screen === 'result') {
+      const el = $('btn-res-title');
+      if (el) { el.click(); return true; }
+    }
+    if (G.screen === 'battle' && G.ui.paused) { togglePause(false); return true; }
+    return false;
+  }
+
+  function padScrollModal(modal, dy) {
+    const body = modal.querySelector('.modal-body');
+    if (body) body.scrollTop += dy;
+  }
+
+  function padSwitchFrameTab(modal, delta) {
+    if (modal.id !== 'modal-frames' || !D.CHAR_LIST || !D.CHAR_LIST.length) return;
+    let i = D.CHAR_LIST.indexOf(G.frameTab);
+    i = ((i + delta) % D.CHAR_LIST.length + D.CHAR_LIST.length) % D.CHAR_LIST.length;
+    G.frameTab = D.CHAR_LIST[i];
+    renderFrames(G.frameTab);
+    sfx('ui');
+  }
+
+  function handleModalPad(st, modal) {
+    clearPadFocusRing();
+    for (let s = 0; s < 2; s++) {
+      const ps = st.slots[s]; if (!ps) continue;
+      const e = ps.edge, rp = ps.repeat;
+      if (e.light || e.skill || e.pause) { closeModal(modal.id); sfx('ui'); return; }
+      if (e.up || rp.up) { padScrollModal(modal, -90); return; }
+      if (e.down || rp.down) { padScrollModal(modal, 90); return; }
+      if (e.left || rp.left) { padSwitchFrameTab(modal, -1); return; }
+      if (e.right || rp.right) { padSwitchFrameTab(modal, 1); return; }
+    }
+  }
+
+  function handleMenuPad(st) {
+    for (let s = 0; s < 2; s++) {
+      const ps = st.slots[s]; if (!ps) continue;
+      const e = ps.edge, rp = ps.repeat;
+      if (G.screen === 'title' && e.debug) { openFrames(G.frameTab); return; }
+      if (G.screen === 'battle' && G.ui.paused && e.pause) { togglePause(false); return; }
+      if (e.skill) { if (padGoBack()) return; continue; }
+      if (e.light || e.pause) { if (activatePadFocus()) return; continue; }
+      if (e.up || rp.up) { movePadFocus('up'); return; }
+      if (e.down || rp.down) { movePadFocus('down'); return; }
+      if (e.left || rp.left) { movePadFocus('left'); return; }
+      if (e.right || rp.right) { movePadFocus('right'); return; }
+    }
+  }
+
+  function handleBattlePad(st) {
+    for (let s = 0; s < 2; s++) {
+      const ps = st.slots[s]; if (!ps) continue;
+      if (ps.edge.debug) { toggleDebug(); return; }
+      if (ps.edge.pause) { togglePause(true); return; }
+    }
+    for (let side = 0; side < 2; side++) {
+      const ps = padForSide(side); if (!ps) continue;
+      const e = ps.edge, dst = padPress[side];
+      if (e.light) dst.light = true;
+      if (e.skill) dst.skill = true;
+      if (e.ult) dst.ult = true;
+      if (e.sub) dst.sub = true;
+      if (e.item) dst.item = true;
+      if (e.summon) dst.summon = true;
+    }
+  }
+
+  function pollGamepad(ts) {
+    if (!padTracker) return;
+    let raw = [];
+    try { if (navigator.getGamepads) raw = navigator.getGamepads() || []; } catch (e) { raw = []; }
+    padState = padTracker.update(raw, ts);
+    updatePadStatus();
+    // 手柄操作也尝试解锁音频（Electron 桌面版允许免手势自动播放；网页版仍受浏览器手势策略限制）
+    if (!padAudioTried) {
+      for (let s = 0; s < 2 && !padAudioTried; s++) {
+        const ps = padState.slots[s]; if (!ps) continue;
+        for (const k in ps.edge) if (ps.edge[k]) { padAudioTried = true; try { A.unlock(); } catch (e) { /* ignore */ } break; }
+      }
+    }
+    if (G.screen !== padMenuScreen) {
+      padMenuScreen = G.screen;
+      padFocusEl = null; padFocusKey = '';
+      clearPadFocusRing();
+    }
+    const modal = padModalEl();
+    if (modal) { handleModalPad(padState, modal); return; }
+    if (G.screen === 'battle' && G.battle) {
+      if (G.ui.paused) handleMenuPad(padState); else handleBattlePad(padState);
+      return;
+    }
+    if (G.screen === 'title' || G.screen === 'select' || G.screen === 'result') handleMenuPad(padState);
+  }
+
   // ============================== 主循环 ==============================
   let lastTs = 0, acc = 0, titleT = 0;
 
   function frameLoop(ts) {
     window.requestAnimationFrame(frameLoop);
+    pollGamepad(ts);
     if (G.screen === 'title') {
       if (!lastTs) lastTs = ts;
       const dt = Math.min(64, ts - lastTs); lastTs = ts;
@@ -869,6 +1151,11 @@
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', function () { held = {}; });
     document.addEventListener('pointerdown', function () { A.unlock(); }, { once: true });
+    // 鼠标 / 触摸一介入就收起手柄光标环
+    document.addEventListener('pointerdown', function () {
+      padFocusEl = null; padFocusKey = '';
+      clearPadFocusRing();
+    });
 
     // 默认演示阵容（对局前选人页每次也都会随机对手）
     sel.p2 = randTeam([]);
@@ -891,5 +1178,7 @@
     state: G, sel: sel, save: save,
     startBattle: startBattle, openSelect: openSelect, openFrames: openFrames, openModal: openModal, closeModal: closeModal,
     togglePause: togglePause, toggleDebug: toggleDebug, finishMatch: finishMatch, refreshTitle: refreshTitle,
+    getPadState: function () { return padState; },
+    getPadFocus: function () { return padFocusKey; },
   };
 })();
