@@ -10,7 +10,7 @@
     "start": "electron .",
     "pack": "electron-packager . 奶家乱斗 --platform=win32 --arch=x64 --out=dist --overwrite --asar=false --icon=build/icon.ico --prune=true --electron-version=45.7.0 --ignore=\"^/(dist|build|node_modules|\\.git|docs|test)\"",
     "icon": "node build/make_icon.js",
-    "test": "node test/mechanics.js && node test/voice.js && node test/bgm.js && node test/gamepad.js",
+    "test": "node test/mechanics.js && node test/voice.js && node test/bgm.js && node test/gamepad.js && node test/god.js",
     "test:sim": "node test/sim.js 8 normal",
     "smoke": "node smoke.js"
   },

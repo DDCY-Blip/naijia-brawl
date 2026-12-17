@@ -1817,23 +1817,108 @@
     ctx.restore();
   }
 
-  function drawHints(ctx, battle, ui) {
-    const mode = ui && ui.mode;
-    const lines = ['P1  A/D 移动 · W 跳 · S 防御 · J 普攻 · K 技能 · L 奥义 · U 奶遁 · I 添加剂 · O 奶伴'];
-    if (mode === '2p') lines.push('P2  ←/→ 移动 · ↑ 跳 · ↓ 防御 · 1 普攻 · 2 技能 · 3 奥义 · 4 奶遁 · 5 添加剂 · 6 奶伴');
-    ctx.save();
-    ctx.font = '700 15px ' + FONT;
-    for (let i = 0; i < lines.length; i++) {
-      const tw = ctx.measureText(lines[i]).width + 34;
-      const yy = H - 26 - (lines.length - 1 - i) * 30;
-      fillRR(ctx, W / 2 - tw / 2, yy - 13, tw, 26, 13, 'rgba(255,255,255,0.62)');
-      txt(ctx, lines[i], W / 2, yy + 1, '700 15px ' + FONT, 'rgba(72,52,48,0.82)', 'center', 'middle');
+  // ---------- 底部键位提示（键帽 + 动作；按每名玩家最近使用的设备切换键盘 / 手柄提示） ----------
+  const HINT_CAP = {
+    kb: { bg: '#fff6ea', line: '#e2c6ab', fg: '#8a5a2e' },
+    dir: { bg: '#6f5b61', line: '#4d3d42', fg: '#ffffff' },
+    a: { bg: '#4eaa62', line: '#2f7f45', fg: '#ffffff' },
+    b: { bg: '#df5f68', line: '#b23b44', fg: '#ffffff' },
+    x: { bg: '#4a97dd', line: '#2f73b3', fg: '#ffffff' },
+    y: { bg: '#dfa332', line: '#b6801c', fg: '#ffffff' },
+    lb: { bg: '#7d93a8', line: '#5b7187', fg: '#ffffff' },
+    rb: { bg: '#7d93a8', line: '#5b7187', fg: '#ffffff' },
+    start: { bg: '#57444b', line: '#392b30', fg: '#ffffff' },
+  };
+  function hintTokens(side, device) {
+    if (device === 'pad') {
+      return [
+        { key: '摇杆/十字键', label: '移动', tone: 'dir' },
+        { key: '↑', label: '跳', tone: 'dir' },
+        { key: '↓', label: '防御', tone: 'dir' },
+        { key: 'A', label: '普攻', tone: 'a' },
+        { key: 'B', label: '技能', tone: 'b' },
+        { key: 'Y/RT', label: '奥义', tone: 'y' },
+        { key: 'X/LT', label: '奶遁', tone: 'x' },
+        { key: 'LB', label: '添加剂', tone: 'lb' },
+        { key: 'RB', label: '奶伴', tone: 'rb' },
+        { key: 'Start', label: '暂停', tone: 'start' },
+      ];
     }
-    if (ui && ui.paused) {
-      fillRR(ctx, W - 190, H - 40, 168, 26, 13, 'rgba(255,255,255,0.7)');
-      txt(ctx, 'Esc 暂停 · F1 帧数', W - 106, H - 26, '700 14px ' + FONT, 'rgba(72,52,48,0.8)', 'center', 'middle');
+    const p2 = side === 1;
+    return [
+      { key: p2 ? '←/→' : 'A/D', label: '移动' },
+      { key: p2 ? '↑' : 'W', label: '跳' },
+      { key: p2 ? '↓' : 'S', label: '防御' },
+      { key: p2 ? '1' : 'J', label: '普攻' },
+      { key: p2 ? '2' : 'K', label: '技能' },
+      { key: p2 ? '3' : 'L', label: '奥义' },
+      { key: p2 ? '4' : 'U', label: '奶遁' },
+      { key: p2 ? '5' : 'I', label: '添加剂' },
+      { key: p2 ? '6' : 'O', label: '奶伴' },
+      { key: 'Esc', label: '暂停' },
+    ];
+  }
+
+  function drawHintRow(ctx, cy, prefix, side, tokens) {
+    const preFont = '900 12.5px ' + FONT;
+    const capFont = '800 11.5px ' + FONT;
+    const labFont = '700 13px ' + FONT;
+    const capH = 19, rowH = 28, padX = 7, capPad = 6, capGap = 4, tokGap = 9, preGap = 10;
+    ctx.save();
+    ctx.font = preFont;
+    const preW = Math.ceil(ctx.measureText(prefix).width) + 16;
+    const capWs = [], labWs = [];
+    let total = padX * 2 + preW + preGap;
+    for (let i = 0; i < tokens.length; i++) {
+      ctx.font = capFont;
+      const cw = Math.ceil(ctx.measureText(tokens[i].key).width) + capPad * 2;
+      ctx.font = labFont;
+      const lw = Math.ceil(ctx.measureText(tokens[i].label).width);
+      capWs.push(cw); labWs.push(lw);
+      total += cw + capGap + lw + (i > 0 ? tokGap : 0);
+    }
+    const maxW = W - 28;
+    if (total > maxW) {
+      ctx.translate(W / 2, cy);
+      ctx.scale(maxW / total, maxW / total);
+      ctx.translate(-W / 2, -cy);
+    }
+    const x0 = W / 2 - total / 2, y0 = cy - rowH / 2;
+    fillRR(ctx, x0, y0 + 2, total, rowH, rowH / 2, 'rgba(54,36,40,0.16)');
+    fillRR(ctx, x0, y0, total, rowH, rowH / 2, 'rgba(255,255,255,0.8)', 'rgba(255,255,255,0.92)', 1.5);
+    // 玩家标识
+    let x = x0 + padX;
+    fillRR(ctx, x, cy - 10, preW, 20, 10, side === 0 ? '#ff7da2' : '#4aa9d3', '#ffffff', 1.5);
+    txt(ctx, prefix, x + preW / 2, cy + 0.5, preFont, '#ffffff', 'center', 'middle');
+    x += preW + preGap;
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i], cw = capWs[i], tone = HINT_CAP[t.tone] || HINT_CAP.kb;
+      if (i > 0) x += tokGap;
+      fillRR(ctx, x, cy - capH / 2 + 1.5, cw, capH, 6, tone.line);
+      fillRR(ctx, x, cy - capH / 2, cw, capH, 6, tone.bg, 'rgba(255,255,255,0.9)', 1.2);
+      txt(ctx, t.key, x + cw / 2, cy + 0.5, capFont, tone.fg, 'center', 'middle');
+      x += cw + capGap;
+      txt(ctx, t.label, x, cy + 0.5, labFont, '#5a4048', 'left', 'middle');
+      x += labWs[i];
     }
     ctx.restore();
+  }
+
+  function drawHints(ctx, battle, ui) {
+    const two = ui && ui.mode === '2p';
+    const dev = (ui && ui.device) || ['kb', 'kb'];
+    const sides = two ? [0, 1] : [0];
+    const rows = [];
+    for (let i = 0; i < sides.length; i++) {
+      const s = sides[i];
+      const d = dev[s] === 'pad' ? 'pad' : 'kb';
+      rows.push({ prefix: 'P' + (s + 1) + (d === 'pad' ? ' 手柄' : ' 键盘'), side: s, tokens: hintTokens(s, d) });
+    }
+    const n = rows.length;
+    for (let i = 0; i < n; i++) {
+      const cy = H - 24 - (n - 1 - i) * 34;
+      drawHintRow(ctx, cy, rows[i].prefix, rows[i].side, rows[i].tokens);
+    }
   }
 
   // ---------- 横幅 ----------

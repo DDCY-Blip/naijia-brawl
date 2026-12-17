@@ -10,6 +10,50 @@
   const C = D.CONST;
   const MOVES = D.MOVES;
 
+  // 直面奶神（god）专用：把整条招式时间轴前移，让首个判定 / 有效事件在 0 帧发生（零帧起手）。
+  // 结果按招式缓存，不改动 data.js 的原始帧数据（帧数表与普通难度仍展示原始数据）。
+  const GOD_MOVES = {};
+  const GOD_ACTIVE_EVENTS = { proj: 1, field: 1, marker: 1, swapToMarker: 1, summon: 1, item: 1, stacks: 1 };
+  function zeroStartMove(move) {
+    if (!move) return move;
+    if (GOD_MOVES[move.id]) return GOD_MOVES[move.id];
+    let onset = Infinity;
+    if (move.hits && move.hits.length) {
+      for (let i = 0; i < move.hits.length; i++) if (move.hits[i].start < onset) onset = move.hits[i].start;
+    } else if (move.events && move.events.length) {
+      // 没有命中窗口的招式（飞行道具 / 道具 / 奶伴 / 立牌 / 领域）：以第一个生效事件为起手
+      let active = Infinity;
+      for (let i = 0; i < move.events.length; i++) {
+        const ev = move.events[i], at = ev.at || 0;
+        if (GOD_ACTIVE_EVENTS[ev.type] && at < active) active = at;
+      }
+      if (active === Infinity) {
+        for (let i = 0; i < move.events.length; i++) {
+          const at = move.events[i].at || 0;
+          if (at < active) active = at;
+        }
+      }
+      onset = active === Infinity ? 0 : active;
+    } else onset = 0;
+    if (!(onset > 0)) { GOD_MOVES[move.id] = move; return move; }
+    const sh = function (t) { return Math.max(0, t - onset); };
+    const clone = Object.assign({}, move);
+    clone.hits = (move.hits || []).map(function (h) {
+      const ns = sh(h.start);
+      return Object.assign({}, h, { start: ns, end: Math.max(ns + 1, sh(h.end)) });
+    });
+    clone.events = (move.events || []).map(function (ev) { return Object.assign({}, ev, { at: sh(ev.at || 0) }); });
+    if (move.moveX) clone.moveX = move.moveX.map(function (seg) { return Object.assign({}, seg, { from: sh(seg.from), to: sh(seg.to) }); });
+    if (move.invuln) clone.invuln = [sh(move.invuln[0]), sh(move.invuln[1])];
+    if (move.armor) clone.armor = [sh(move.armor[0]), sh(move.armor[1])];
+    if (move.lowProfile) clone.lowProfile = [sh(move.lowProfile[0]), sh(move.lowProfile[1])];
+    clone.cancelFrom = sh(move.cancelFrom || 0);
+    clone.total = Math.max(1, move.total - onset);
+    clone.godZeroStart = true;
+    GOD_MOVES[move.id] = clone;
+    return clone;
+  }
+
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function sign(v) { return v < 0 ? -1 : 1; }
   function rand(a, b) { return a + Math.random() * (b - a); }
@@ -52,6 +96,7 @@
       this.held = { left: false, right: false, up: false, down: false }; this.prevUp = false;
       this.warn = null;
       this.totalDamageDealt = 0; this.totalHits = 0;
+      this.godBuff = false;
     }
   }
 
@@ -102,7 +147,16 @@
       const f = new Fighter(side, this.active[side], e.charId, e.itemId, e.summonId);
       f.x = this.initX(side);
       f.facing = side === 0 ? 1 : -1;
+      this.applyGodBuff(f);
       return f;
+    }
+
+    // 直面奶神（最高难度）：AI 一侧数值翻倍（血量 / 伤害 / 移速 ×2；所有招式 0 帧起手在 beginAttack 处理）
+    applyGodBuff(f) {
+      if (!f || this.difficulty !== 'god' || !this.ai[f.side]) return;
+      f.godBuff = true;
+      f.maxHp = f.ch.stats.hp * 2;
+      f.hp = f.maxHp;
     }
 
     emitSfx(key, o) { this.sfxQueue.push(Object.assign({ key: key }, o || {})); }
@@ -398,6 +452,7 @@
 
     speedMult(f) {
       let m = 1;
+      if (f.godBuff) m *= 2;
       if (f.buffs.yeast > 0) m *= 1.35;
       if (f.ch.id === 'shu') m *= 1 + 0.02 * f.stacks;
       if (f.ch.id === 'dan' && !f.hasShell) m *= 0.85;
@@ -478,6 +533,7 @@
     }
 
     beginAttack(f, move, idx) {
+      if (f.godBuff) move = zeroStartMove(move);
       f.state = 'attack'; f.move = move; f.moveFrame = 0; f.atkT = null; f.normalIndex = idx;
       f.hitLog = {}; f.attackSerial++;
       f.chainQueued = false; f.skillQueued = false; f.ultQueued = false; f.burstUsed = false;
@@ -819,13 +875,14 @@
       const blocking = (target.state === 'block' || target.state === 'blockstun') && facingTheHit && target.onGround;
       const hy = ctx.hitY != null ? ctx.hitY : target.y - 60;
       const hx = ctx.hitX != null ? ctx.hitX : target.x - dir * 12;
+      const godMul = (att && att.godBuff) ? 2 : 1; // 直面奶神：AI 造成的所有伤害 ×2
 
       // 奶蛋·硬壳霸体（护住一次，吃一半伤害）
       if (att && att.state === 'attack' && att.move && att.move.armor && att.armorHits > 0 && !w.grab && !ctx.ignoreArmor) {
         const at = att.atkT != null ? att.atkT : att.moveFrame;
         if (at >= att.move.armor[0] && at <= att.move.armor[1]) {
           att.armorHits--;
-          const d = w.damage * 0.5;
+          const d = w.damage * 0.5 * godMul;
           att.hp = Math.max(0, att.hp - d);
           if (att.hp <= 0) { this.onKO(att.side, 1 - att.side, target); return true; }
           this.spawnVfx({ type: 'text', x: att.x, y: att.y - 152, text: '硬壳防住！', color: '#b08a4a', life: 34, size: 22, outline: '#fff' });
@@ -842,7 +899,7 @@
           return this.waCounter(target, att, dir, hx, hy);
         }
         const chip = w.chip != null ? w.chip : 0.12;
-        const dmg = this.absorb(target, w.damage * chip);
+        const dmg = this.absorb(target, w.damage * chip * godMul);
         target.hp = Math.max(0, target.hp - dmg);
         target.state = 'blockstun'; target.stateTimer = w.blockstun || 10; target.stateMax = target.stateTimer;
         target.vx = dir * (w.kb || 3) * 0.9;
@@ -858,7 +915,7 @@
 
       // 追地（扫地）
       if (target.state === 'down' && w.otg) {
-        const dmg = this.absorb(target, w.damage * 0.8);
+        const dmg = this.absorb(target, w.damage * 0.8 * godMul);
         target.hp = Math.max(0, target.hp - dmg);
         target.stateTimer = Math.max(target.stateTimer, 24);
         target.vx = dir * 3;
@@ -883,14 +940,14 @@
       const nextJuggle = airborne ? (airNow ? target.airJuggle + 1 : 1) : 0;
       const protect = (nextCombo > C.PROTECT_HITS) || (nextJuggle > C.PROTECT_JUGGLE);
       const scale = Math.max(C.COMBO_SCALE_MIN, 1 - C.COMBO_SCALE_STEP * target.comboHits);
-      const dmg = w.damage * scale * this.damageMult(att);
+      const dmg = w.damage * scale * this.damageMult(att) * godMul;
       let bonus = 0;
       const spicy = !!(att && att.buffs && att.buffs.spicy > 0);
       if (spicy) bonus += 3;
       if (att && att.ch.id === 'shu' && att.stacks >= 5 && (ctx.isSkill || ctx.isUlt) && !att.burstUsed) {
         bonus += 12; att.burstUsed = true; att.stacks = 0; att.stackDecay = 0;
       }
-      const totalDmg = dmg + bonus;
+      const totalDmg = dmg + bonus * godMul;
       const dealt = this.absorb(target, totalDmg);
       target.hp = Math.max(0, target.hp - dealt);
 
@@ -1360,6 +1417,7 @@
       // 新上场队友：也站在初始位置、面向对手
       const entry = team[nextSlot];
       const nf = new Fighter(ls, nextSlot, entry.charId, entry.itemId, entry.summonId);
+      this.applyGodBuff(nf);
       nf.x = this.initX(ls); nf.y = C.GROUND_Y; nf.facing = ls === 0 ? 1 : -1;
       nf.meter = 1.5;
       nf.state = 'intro';
@@ -1379,6 +1437,7 @@
     easy:   { block: 0.12, sub: 0.10, chainMax: 2, chainSkill: 0.12, ult: 0.15, skill: 0.30, grab: 0.25, item: 0.12, thinkMin: 26, thinkMax: 52, jumpEvade: 0.08, attackGap: 36 },
     normal: { block: 0.42, sub: 0.38, chainMax: 4, chainSkill: 0.45, ult: 0.45, skill: 0.55, grab: 0.50, item: 0.28, thinkMin: 14, thinkMax: 30, jumpEvade: 0.35, attackGap: 22 },
     hard:   { block: 0.74, sub: 0.72, chainMax: 5, chainSkill: 0.85, ult: 0.80, skill: 0.85, grab: 0.80, item: 0.45, thinkMin: 7,  thinkMax: 16, jumpEvade: 0.65, attackGap: 12 },
+    god:    { block: 0.93, sub: 0.90, chainMax: 5, chainSkill: 0.96, ult: 0.95, skill: 0.96, grab: 0.94, item: 0.62, thinkMin: 4,  thinkMax: 9,  jumpEvade: 0.88, attackGap: 7 },
   };
 
   class AI {
@@ -1582,5 +1641,5 @@
     }
   }
 
-  global.NAIJIA_ENGINE = { Battle: Battle, Fighter: Fighter, AI: AI, DIFF: DIFF };
+  global.NAIJIA_ENGINE = { Battle: Battle, Fighter: Fighter, AI: AI, DIFF: DIFF, zeroStartMove: zeroStartMove };
 })(typeof window !== 'undefined' ? window : globalThis);

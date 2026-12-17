@@ -35,6 +35,7 @@
   const STICK_X_DEAD = 0.38;   // 左摇杆横向死区
   const STICK_Y_DEAD = 0.55;   // 左摇杆纵向死区（跳 / 防御要稳一点，避免误触）
   const BUTTON_DEAD = 0.5;     // 数字键 / 扳机模拟值的按下阈值
+  const BTN_RELEASE = 0.3;     // 模拟键松开阈值（低于按下阈值形成回差，防止扳机抖动连发）
   const REPEAT_DELAY = 360;    // 菜单方向键长按多久后开始连发（毫秒）
   const REPEAT_INTERVAL = 110; // 连发间隔（毫秒）
 
@@ -45,19 +46,25 @@
     const v = typeof b.value === 'number' && isFinite(b.value) ? b.value : 0;
     return Math.max(v, b.pressed ? 1 : 0);
   }
-  function isDown(b) { return buttonValue(b) >= BUTTON_DEAD; }
 
-  // 读取单个原始 Gamepad 对象 → { held: 方向持续按住, acts: 动作按下状态 }
-  function readPad(raw) {
+  // 读取单个原始 Gamepad 对象 → { held: 方向持续按住, acts: 动作按下状态, btnDown: 各键按住状态 }
+  // prevBtnDown 用于模拟键 / 扳机回差：按下需 ≥ 0.5，已按住则需跌到 < 0.3 才算松开
+  function readPad(raw, prevBtnDown) {
     const axes = raw && raw.axes ? raw.axes : [];
     const btns = raw && raw.buttons ? raw.buttons : [];
+    const btnDown = [];
+    for (let i = 0; i < 17; i++) {
+      const v = buttonValue(btns[i]);
+      const was = !!(prevBtnDown && prevBtnDown[i]);
+      btnDown[i] = v >= (was ? BTN_RELEASE : BUTTON_DEAD);
+    }
     const ax = Number(axes[0]) || 0;
     const ay = Number(axes[1]) || 0;
     const held = {
-      left: isDown(btns[BTN.LEFT]) || ax < -STICK_X_DEAD,
-      right: isDown(btns[BTN.RIGHT]) || ax > STICK_X_DEAD,
-      up: isDown(btns[BTN.UP]) || ay < -STICK_Y_DEAD,
-      down: isDown(btns[BTN.DOWN]) || ay > STICK_Y_DEAD,
+      left: btnDown[BTN.LEFT] || ax < -STICK_X_DEAD,
+      right: btnDown[BTN.RIGHT] || ax > STICK_X_DEAD,
+      up: btnDown[BTN.UP] || ay < -STICK_Y_DEAD,
+      down: btnDown[BTN.DOWN] || ay > STICK_Y_DEAD,
     };
     // 同时按到相反方向（例如十字键左 + 摇杆右）时互相抵消
     if (held.left && held.right) held.left = held.right = false;
@@ -66,10 +73,10 @@
     for (let i = 0; i < ACTIONS.length; i++) {
       const a = ACTIONS[i], idxs = ACTION_BUTTONS[a];
       let on = false;
-      for (let j = 0; j < idxs.length; j++) if (isDown(btns[idxs[j]])) { on = true; break; }
+      for (let j = 0; j < idxs.length; j++) if (btnDown[idxs[j]]) { on = true; break; }
       acts[a] = on;
     }
-    return { held: held, acts: acts };
+    return { held: held, acts: acts, btnDown: btnDown };
   }
 
   function createTracker(opts) {
@@ -115,8 +122,8 @@
       const slotStates = [null, null];
       for (let i = 0; i < idxs.length; i++) {
         const idx = idxs[i], raw = connected[idx];
-        const cur = readPad(raw);
         const pv = prev[idx];
+        const cur = readPad(raw, pv && pv.btnDown);
         const edge = {}, repeat = {};
         const timing = dirTiming[idx] || (dirTiming[idx] = {});
         for (let d = 0; d < DIRS.length; d++) {
@@ -172,6 +179,7 @@
     STICK_X_DEAD: STICK_X_DEAD,
     STICK_Y_DEAD: STICK_Y_DEAD,
     BUTTON_DEAD: BUTTON_DEAD,
+    BTN_RELEASE: BTN_RELEASE,
     REPEAT_DELAY: REPEAT_DELAY,
     REPEAT_INTERVAL: REPEAT_INTERVAL,
   };

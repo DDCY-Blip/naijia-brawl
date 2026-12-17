@@ -154,5 +154,28 @@ console.log('G5 容错');
   ok(!!s.slots[0] && s.slots[0].slot === 0 && s.slots[0].edge.light, 'reset 后可重新分配槽位并识别按键');
 }
 
+console.log('G6 扳机模拟键回差（防抖动连发）');
+{
+  const tr = G.createTracker();
+  let s = tr.update([pad(0, { values: { [BTN.RT]: 0.7 } })], 100);
+  ok(s.slots[0].acts.ult && s.slots[0].edge.ult, 'RT 0.7 触发奥义');
+  s = tr.update([pad(0, { values: { [BTN.RT]: 0.4 } })], 116);
+  ok(s.slots[0].acts.ult && !s.slots[0].edge.ult, '回落到 0.4 仍保持按住（未破 0.3 回差），不重复触发');
+  s = tr.update([pad(0, { values: { [BTN.RT]: 0.5 } })], 132);
+  ok(s.slots[0].acts.ult && !s.slots[0].edge.ult, '在阈值附近抖动多次也不会重复触发');
+  s = tr.update([pad(0, { values: { [BTN.RT]: 0.2 } })], 148);
+  ok(!s.slots[0].acts.ult && !s.slots[0].edge.ult, '跌到 0.2 才松开');
+  s = tr.update([pad(0, { values: { [BTN.RT]: 0.42 } })], 164);
+  ok(!s.slots[0].acts.ult, '松开后 0.42 未达 0.5 按下阈值不会触发');
+  s = tr.update([pad(0, { values: { [BTN.RT]: 0.55 } })], 180);
+  ok(s.slots[0].acts.ult && s.slots[0].edge.ult, '再次超过 0.5 重新触发一次');
+  // 数字键行为不受回差影响
+  const tr2 = G.createTracker();
+  let s2 = tr2.update([pad(0, { pressed: [BTN.A] })], 100);
+  ok(s2.slots[0].acts.light && s2.slots[0].edge.light, '数字键 A 仍即按即触发');
+  s2 = tr2.update([pad(0, {})], 116);
+  ok(!s2.slots[0].acts.light, '数字键 A 松开后立即复位');
+}
+
 console.log('\nRESULT pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);
