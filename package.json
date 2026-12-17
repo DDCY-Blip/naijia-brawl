@@ -1,0 +1,30 @@
+{
+  "name": "naijia-brawl",
+  "productName": "奶家乱斗",
+  "version": "1.0.0",
+  "description": "奶家乱斗 · 3v3 接力搞笑格斗（HTML5 Canvas 网页版 + Electron Windows 桌面版）",
+  "main": "main.js",
+  "author": "naijia",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-packager . 奶家乱斗 --platform=win32 --arch=x64 --out=dist --overwrite --asar=false --icon=build/icon.ico --prune=true --electron-version=45.7.0 --ignore=\"^/(dist|build|node_modules|\\.git|docs|test)\"",
+    "icon": "node build/make_icon.js",
+    "test": "node test/mechanics.js && node test/voice.js && node test/bgm.js",
+    "test:sim": "node test/sim.js 8 normal",
+    "smoke": "node smoke.js"
+  },
+  "keywords": [
+    "game",
+    "fighting-game",
+    "html5",
+    "canvas",
+    "electron",
+    "javascript",
+    "parody"
+  ],
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.7.0"
+  }
+}

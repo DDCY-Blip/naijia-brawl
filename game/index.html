@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>奶家乱斗 · 玩法原型</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ======================= 标题页 ======================= -->
+  <section id="screen-title" class="screen active">
+    <div class="title-wrap">
+      <div class="title-left">
+        <span class="logo-tag">3v3 接力 · 帧数据驱动 · 本地玩法原型</span>
+        <div class="logo-row">
+          <div class="logo">奶家<em>乱斗</em></div>
+          <div class="logo-ball">奶</div>
+        </div>
+        <div class="logo-sub">被揍也要笑得很大声 —— 把对手全队逗笑的横版格斗</div>
+        <div class="menu">
+          <button class="btn primary" id="btn-solo">开始对战</button>
+          <div class="row">
+            <button class="btn ghost" id="btn-2p">双人本地对战</button>
+            <button class="btn ghost" id="btn-howto">玩法说明</button>
+          </div>
+          <div class="row">
+            <button class="btn ghost" id="btn-frames">帧数表</button>
+            <button class="btn ghost" id="btn-sound">音效：开</button>
+            <button class="btn ghost" id="btn-bgm">BGM：开</button>
+          </div>
+        </div>
+        <div class="bgm-now" id="bgm-now">♪ BGM：神经病之歌 · 播放中</div>
+        <div class="diff-row" id="diff-row">
+          <span>AI 难度</span>
+          <button class="chip" data-diff="easy">简单</button>
+          <button class="chip" data-diff="normal">普通</button>
+          <button class="chip" data-diff="hard">困难</button>
+        </div>
+        <div class="rank-card">
+          <div class="rank-badge" id="rank-badge">奶民</div>
+          <div class="rank-info">
+            <b id="rank-name">奶民</b>
+            <span id="rank-sub">排位分 0 · 距下一段位还差 100</span>
+            <div class="rank-bar"><i id="rank-bar-fill" style="width:0%"></i></div>
+          </div>
+        </div>
+        <p class="proto-note" id="proto-note"></p>
+      </div>
+      <div class="title-right">
+        <canvas id="title-canvas" width="640" height="480"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 选人页 ======================= -->
+  <section id="screen-select" class="screen">
+    <div class="select-wrap">
+      <div class="select-head">
+        <div>
+          <h2>选人组队</h2>
+          <p class="muted" id="sel-desc">按顺序选出 3 位角色：第 1 位先发，倒下后第 2 位接力，最后是第 3 位。点角色卡加入或移出，点卡片上方的小 × 也能移出。</p>
+        </div>
+        <span class="tag" id="sel-diff-tag">难度 · 普通</span>
+      </div>
+
+      <div class="pick-row" id="pick-row" style="display:none">
+        <span class="pick-label">谁在选人</span>
+        <button class="pick-who p1 on" id="pick-p1" data-pick="0"><b>P1</b><span>左侧玩家</span></button>
+        <button class="pick-who p2" id="pick-p2" data-pick="1"><b>P2</b><span>右侧玩家</span></button>
+        <span class="pick-note" id="pick-note"></span>
+      </div>
+
+      <div class="roster" id="roster"></div>
+
+      <div class="select-bottom">
+        <div class="team-col" id="team-p1">
+          <h3><span id="t1-name">我方阵容</span> <span class="muted" id="p1-hint">P1 · 点角色卡加入</span></h3>
+          <div class="slots" id="slots-p1"></div>
+        </div>
+
+        <div class="info-card" id="info-card"></div>
+
+        <div class="team-col" id="team-p2">
+          <h3><span id="t2-name">对手阵容</span> <span class="muted" id="p2-hint">AI · 普通</span></h3>
+          <div class="slots" id="slots-p2"></div>
+          <div class="select-foot">
+            <button class="btn ghost small" id="btn-reroll">换一批对手</button>
+            <button class="btn primary" id="btn-start-battle">开始对战</button>
+            <button class="btn ghost small" id="btn-back-title">返回标题</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pick-panel">
+        <div class="item-pick">
+          <h4><span id="item-who">添加剂</span> <span class="muted">（整场携带一种，I 键使用）</span></h4>
+          <div class="item-list" id="item-list"></div>
+        </div>
+        <div class="item-pick">
+          <h4><span id="summon-who">奶伴</span> <span class="muted">（整场携带一只，O 键召唤）</span></h4>
+          <div class="item-list summon-list" id="summon-list"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 对战页 ======================= -->
+  <section id="screen-battle" class="screen">
+    <div class="stage-wrap">
+      <canvas id="game-canvas" width="1280" height="720"></canvas>
+      <div id="overlay-pause" class="overlay hidden">
+        <div class="overlay-box">
+          <h2>暂停中</h2>
+          <p>Esc 继续 · F1 开关帧数调试层</p>
+          <div class="overlay-btns">
+            <button class="btn primary" id="btn-resume">继续对战</button>
+            <button class="btn ghost" id="btn-restart">重新开始这场</button>
+            <button class="btn ghost" id="btn-to-select">返回选人</button>
+            <button class="btn ghost" id="btn-to-title">返回标题</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 结算页 ======================= -->
+  <section id="screen-result" class="screen">
+    <div class="result-wrap">
+      <div class="result-head">
+        <h1 class="big" id="res-big">你赢了！</h1>
+        <p id="res-sub"></p>
+      </div>
+      <div class="result-grid">
+        <div class="result-team win" id="res-team0">
+          <h3><em class="t-name" style="font-style:normal">我方</em><span class="t-flag">胜</span></h3>
+          <div class="result-members" id="res-mem0"></div>
+        </div>
+        <div class="result-team lose" id="res-team1">
+          <h3><em class="t-name" style="font-style:normal">对手</em><span class="t-flag">负</span></h3>
+          <div class="result-members" id="res-mem1"></div>
+        </div>
+      </div>
+      <div class="result-rank" id="res-rank">
+        <div class="rank-badge" id="res-badge">奶民</div>
+        <div class="rr-main">
+          <b id="res-rank-name">奶民</b><span class="delta up" id="res-delta">+28</span>
+          <div class="rr-sub" id="res-rank-sub"></div>
+          <div class="rank-bar"><i id="res-bar" style="width:0%"></i></div>
+        </div>
+      </div>
+      <div class="result-actions">
+        <button class="btn primary" id="btn-again">再来一场</button>
+        <button class="btn ghost" id="btn-change">换阵容</button>
+        <button class="btn ghost" id="btn-res-title">返回标题</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 弹窗：玩法说明 ======================= -->
+  <div class="modal hidden" id="modal-howto">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>玩法说明</h3>
+        <button class="modal-close" data-close="modal-howto">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="howto-grid">
+          <div class="howto-card">
+            <h4>操作</h4>
+            <table class="howto-table">
+              <tr><td>P1</td><td><kbd>A</kbd><kbd>D</kbd> 移动 · <kbd>W</kbd> 跳 · <kbd>S</kbd> 防御 · <kbd>J</kbd> 普攻 · <kbd>K</kbd> 技能 · <kbd>L</kbd> 奥义 · <kbd>U</kbd> 奶遁 · <kbd>I</kbd> 添加剂 · <kbd>O</kbd> 奶伴</td></tr>
+              <tr><td>P2</td><td><kbd>←</kbd><kbd>→</kbd> 移动 · <kbd>↑</kbd> 跳 · <kbd>↓</kbd> 防御 · <kbd>1</kbd> 普攻 · <kbd>2</kbd> 技能 · <kbd>3</kbd> 奥义 · <kbd>4</kbd> 奶遁 · <kbd>5</kbd> 添加剂 · <kbd>6</kbd> 奶伴</td></tr>
+              <tr><td>通用</td><td><kbd>Esc</kbd> 暂停 · <kbd>F1</kbd> 帧数调试层（受击框 / 判定框 / 帧数面板）</td></tr>
+            </table>
+            <p style="margin-top:6px">奶鼠可以二段跳；奶粉按住“前 + K”出冲泡领域；奶蛋没壳时 K 变成硬壳重砸；奶蛙场上已有立牌时 K 变成换位。<b>角色转身与移动方向一致：</b>想朝另一侧出招就先按那个方向迈一步转身，被绕背时不会自动转身。</p>
+          </div>
+          <div class="howto-card">
+            <h4>规则速览</h4>
+            <ul>
+              <li><b>3v3 接力：</b>每人打一场单挑，先把对手逗笑（血条清空）或 90 秒时间到还笑得更久的一方拿下这一场，输的一方换下一位队友上场，先清空对手整队的人获胜。每轮开打前双方都会回到初始站位，并从多张决斗场景里随机换一张新场景。</li>
+              <li><b>欢笑条：</b>血条被打空不是“死”，是笑得瘫在地上；血条上直接标出「当前 / 上限」的具体血量。</li>
+              <li><b>奶量：</b>4 格，开局 1 格；打中人与挨打都会涨，奥义消耗 2 格，铃响时满格会闪。</li>
+              <li><b>奶遁·脱壳：</b>被连段时按 <kbd>U</kbd> 在原地留下一层壳并瞬移脱身，冷却 7 秒（奶狗 5 秒）。壳 50 帧后自爆，靠近自己的壳按 <kbd>U</kbd> 可以提前引爆。</li>
+            </ul>
+          </div>
+          <div class="howto-card">
+            <h4>连段与公平机制</h4>
+            <ul>
+              <li><b>5 段普攻：</b>连按 J 打出 1A→5A；3A 起可以取消成技能，4A / 5A 可以取消成奥义。</li>
+              <li><b>连击缩放：</b>每多一段伤害 -7.5%，最低降到 35%。</li>
+              <li><b>连击保护：</b>地面连击第 9 下、浮空连击第 5 下会触发保护——受击方无敌、被弹开并眩晕笑，防止一套带走。</li>
+              <li><b>追地：</b>特定招式可以打到倒地的对手，逼对手赶快起身。</li>
+              <li><b>奶蛙·完美防御：</b>按下防御后 4 帧内挡到攻击，“哦啦”一声直接反打 9 伤害。</li>
+              <li><b>奶蛋·硬壳：</b>滚动结束后 6 秒没壳，变硬（受伤 -25%）、变慢（移速 -15%），硬壳重砸带霸体。</li>
+              <li><b>奶狗·叼走：</b>不可防御、不可脱壳的抓取，但起手 20 帧会喊出来，看到预警快跳走。</li>
+            </ul>
+          </div>
+          <div class="howto-card">
+            <h4>五位角色</h4>
+            <table class="howto-table" id="howto-roster"></table>
+          </div>
+        </div>
+        <p class="howto-note"><b>添加剂（7 种）：</b>跳跳糖（丢出爆炸 12 伤害并炸飞）、增稠剂（5 秒黏稠奶渍，减速 55% 且跳跃 -25%）、发酵粉（8 秒移速 +35% / 伤害 +30% / 跳跃 +10%）、奶盖护盾（8 秒吸收 25 伤害）、辣椒奶（6 秒每次命中额外 +3 灼烧）、浓缩奶精（立刻回 1.5 格奶量）、炼乳炸弹（大范围爆炸 18 伤害）。<b>奶伴（4 只）：</b>奶猫（追上连抓）、小奶狗（直线猛冲咬倒）、奶燕（贴地折返啄击）、奶熊（慢步上前一掌范围震飞）。每局结束胜利方会大笑庆祝。专属语音：奶蛙 / 奶狗胜利、奶鼠开奥义、奶蛋 / 奶粉开奥义、奶蛙开奥义与奶遁。所有数值都在 <b>js/data.js</b> 的帧数据里，帧数表与 F1 调试层读的是同一份数据。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= 弹窗：帧数表 ======================= -->
+  <div class="modal hidden" id="modal-frames">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>帧数表</h3>
+        <button class="modal-close" data-close="modal-frames">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="ft-tabs" id="ft-tabs"></div>
+        <div class="ft-meta" id="ft-meta"></div>
+        <div class="ft-scroll">
+          <table class="ft-table">
+            <thead>
+              <tr><th style="text-align:left;padding-left:12px">招式</th><th>发生</th><th>判定</th><th>收招</th><th>总帧</th><th>伤害</th><th>受击硬直</th><th>命中有利</th><th>防御有利</th><th>取消 / 备注</th></tr>
+            </thead>
+            <tbody id="ft-body"></tbody>
+          </table>
+        </div>
+        <p class="ft-foot">单位：帧（60FPS）。<b>发生</b>＝第一个命中窗口起始帧；<b>判定</b>＝首尾命中窗口跨度；<b>收招</b>＝总帧 − 判定结束；<b>命中有利</b>＝受击硬直 −（总帧 − 判定结束 + 1），<b>防御有利</b>＝防御硬直 − 同一个值，和 F1 调试层里的事实一致（顿帧不计）。绿色为正帧、红色为负帧；击倒 / 浮空的硬直只是近似值。修改 <b>js/data.js</b> 后刷新页面即生效。</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/sprites.js"></script>
+<script>if (window.NAIJIA_SPRITES) window.NAIJIA_SPRITES.loadAll();</script>
+<script src="js/render.js"></script>
+<script src="js/clips.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

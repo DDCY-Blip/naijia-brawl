@@ -1,0 +1,22 @@
+# 依赖与打包产物
+node_modules/
+dist/
+out/
+release/
+build/electron-zip/
+
+# 测试 / 冒烟运行产物
+.smoke-profile/
+build/smoke-*.png
+
+# 日志与系统文件
+*.log
+npm-debug.log*
+debug.log
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 编辑器
+.idea/
+.vscode/
