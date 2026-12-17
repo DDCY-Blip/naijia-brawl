@@ -152,6 +152,15 @@ npm run test:sim   # AI 对 AI 平衡模拟
 - 仅支持键盘操作，不含手柄 / 触屏；仅本地对战，无联机、无回放、无练习模式（可用 F1 调试层与帧数表代替）。
 - 桌面版目前只提供 Windows x64 打包脚本。
 
-## License
+## 致谢名单
+
+本项目由四位摸鱼小伙伴借助 AI 共同整活完成，特别感谢以下工具与平台提供的免费额度支持：
+
+- **DeepSeek V4.1F 1214**
+- **豆包**
+- **WorkBuddy**
+- **Qoder CN**
+
+- ## License
 
 [MIT](LICENSE) © 2026 naijia
