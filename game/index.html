@@ -32,11 +32,13 @@
           </div>
         </div>
         <div class="bgm-now" id="bgm-now">♪ BGM：神经病之歌 · 播放中</div>
+        <div class="gp-status" id="gp-status">手柄：未连接（按下手柄任意键唤醒）</div>
         <div class="diff-row" id="diff-row">
           <span>AI 难度</span>
           <button class="chip" data-diff="easy">简单</button>
           <button class="chip" data-diff="normal">普通</button>
           <button class="chip" data-diff="hard">困难</button>
+          <button class="chip" data-diff="god">直面奶神</button>
         </div>
         <div class="rank-card">
           <div class="rank-badge" id="rank-badge">奶民</div>
@@ -85,6 +87,12 @@
         <div class="team-col" id="team-p2">
           <h3><span id="t2-name">对手阵容</span> <span class="muted" id="p2-hint">AI · 普通</span></h3>
           <div class="slots" id="slots-p2"></div>
+          <div class="god-count" id="god-count">
+            <span>奶神阵容</span>
+            <button class="chip" data-n="1" data-gp-key="godcount:1">1 人</button>
+            <button class="chip" data-n="2" data-gp-key="godcount:2">2 人</button>
+            <button class="chip" data-n="3" data-gp-key="godcount:3">3 人</button>
+          </div>
           <div class="select-foot">
             <button class="btn ghost small" id="btn-reroll">换一批对手</button>
             <button class="btn primary" id="btn-start-battle">开始对战</button>
@@ -113,7 +121,14 @@
       <div id="overlay-pause" class="overlay hidden">
         <div class="overlay-box">
           <h2>暂停中</h2>
-          <p>Esc 继续 · F1 开关帧数调试层</p>
+          <p>Esc / 手柄 Start 继续 · F1 / 手柄 Back 开关帧数调试层</p>
+          <div class="overlay-hints">
+            <span class="ph-item"><i class="ph-key tone-dir">摇杆/十字键</i>选择</span>
+            <span class="ph-item"><i class="ph-key tone-a">A</i>确认</span>
+            <span class="ph-item"><i class="ph-key tone-b">B</i>返回</span>
+            <span class="ph-item"><i class="ph-key tone-start">Start</i>继续</span>
+            <span class="ph-item"><i class="ph-key">Esc / F1</i>键鼠</span>
+          </div>
           <div class="overlay-btns">
             <button class="btn primary" id="btn-resume">继续对战</button>
             <button class="btn ghost" id="btn-restart">重新开始这场</button>
@@ -163,6 +178,10 @@
     <div class="modal-box">
       <div class="modal-head">
         <h3>玩法说明</h3>
+        <div class="modal-pad-hint">
+          <span class="ph-item"><i class="ph-key tone-dir">十字键</i>滚动</span>
+          <span class="ph-item"><i class="ph-key tone-a">A</i>/<i class="ph-key tone-b">B</i>关闭</span>
+        </div>
         <button class="modal-close" data-close="modal-howto">×</button>
       </div>
       <div class="modal-body">
@@ -172,6 +191,8 @@
             <table class="howto-table">
               <tr><td>P1</td><td><kbd>A</kbd><kbd>D</kbd> 移动 · <kbd>W</kbd> 跳 · <kbd>S</kbd> 防御 · <kbd>J</kbd> 普攻 · <kbd>K</kbd> 技能 · <kbd>L</kbd> 奥义 · <kbd>U</kbd> 奶遁 · <kbd>I</kbd> 添加剂 · <kbd>O</kbd> 奶伴</td></tr>
               <tr><td>P2</td><td><kbd>←</kbd><kbd>→</kbd> 移动 · <kbd>↑</kbd> 跳 · <kbd>↓</kbd> 防御 · <kbd>1</kbd> 普攻 · <kbd>2</kbd> 技能 · <kbd>3</kbd> 奥义 · <kbd>4</kbd> 奶遁 · <kbd>5</kbd> 添加剂 · <kbd>6</kbd> 奶伴</td></tr>
+              <tr><td>手柄</td><td>左摇杆 / 十字键 移动 · <kbd>↑</kbd> 跳 · <kbd>↓</kbd> 防御 · <kbd>A</kbd> 普攻 · <kbd>B</kbd> 技能 · <kbd>Y</kbd>/<kbd>RT</kbd> 奥义 · <kbd>X</kbd>/<kbd>LT</kbd> 奶遁 · <kbd>LB</kbd> 添加剂 · <kbd>RB</kbd> 奶伴 · <kbd>Start</kbd> 暂停 · <kbd>Back</kbd> 帧数调试层</td></tr>
+              <tr><td>手柄菜单</td><td>十字键 / 左摇杆 移动光标（长按连发）· <kbd>A</kbd> 确认光标项 · <kbd>Start</kbd> 执行主操作（标题 / 选人：开始对战，结算：再来一场，暂停：继续）· <kbd>B</kbd> 返回。支持标准布局手柄（XInput / DualShock / DualSense 等），与键盘可同时使用；双人模式按接入顺序 1 号手柄控 P1、2 号手柄控 P2，单人模式任意单个手柄控 P1，支持热插拔。</td></tr>
               <tr><td>通用</td><td><kbd>Esc</kbd> 暂停 · <kbd>F1</kbd> 帧数调试层（受击框 / 判定框 / 帧数面板）</td></tr>
             </table>
             <p style="margin-top:6px">奶鼠可以二段跳；奶粉按住“前 + K”出冲泡领域；奶蛋没壳时 K 变成硬壳重砸；奶蛙场上已有立牌时 K 变成换位。<b>角色转身与移动方向一致：</b>想朝另一侧出招就先按那个方向迈一步转身，被绕背时不会自动转身。</p>
@@ -192,6 +213,7 @@
               <li><b>连击缩放：</b>每多一段伤害 -7.5%，最低降到 35%。</li>
               <li><b>连击保护：</b>地面连击第 9 下、浮空连击第 5 下会触发保护——受击方无敌、被弹开并眩晕笑，防止一套带走。</li>
               <li><b>追地：</b>特定招式可以打到倒地的对手，逼对手赶快起身。</li>
+              <li><b>直面奶神（最高难度）：</b>AI 全员血量 / 伤害 / 移速 ×2，所有招式 0 帧起手；挑战者可派全部 5 位角色，并在选人页自选奶神阵容 1~3 人。</li>
               <li><b>奶蛙·完美防御：</b>按下防御后 4 帧内挡到攻击，“哦啦”一声直接反打 9 伤害。</li>
               <li><b>奶蛋·硬壳：</b>滚动结束后 6 秒没壳，变硬（受伤 -25%）、变慢（移速 -15%），硬壳重砸带霸体。</li>
               <li><b>奶狗·叼走：</b>不可防御、不可脱壳的抓取，但起手 20 帧会喊出来，看到预警快跳走。</li>
@@ -212,6 +234,11 @@
     <div class="modal-box">
       <div class="modal-head">
         <h3>帧数表</h3>
+        <div class="modal-pad-hint">
+          <span class="ph-item"><i class="ph-key tone-dir">十字键</i>滚动</span>
+          <span class="ph-item"><i class="ph-key tone-dir">←/→</i>切角色</span>
+          <span class="ph-item"><i class="ph-key tone-a">A</i>/<i class="ph-key tone-b">B</i>关闭</span>
+        </div>
         <button class="modal-close" data-close="modal-frames">×</button>
       </div>
       <div class="modal-body">
@@ -230,6 +257,9 @@
     </div>
   </div>
 
+  <!-- ======================= 手柄/键位提示条（带手柄接入时显示） ======================= -->
+  <div class="pad-hints" id="pad-hints" aria-live="polite"></div>
+
 </div>
 
 <script src="js/data.js"></script>
@@ -239,6 +269,7 @@
 <script src="js/render.js"></script>
 <script src="js/clips.js"></script>
 <script src="js/audio.js"></script>
+<script src="js/gamepad.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

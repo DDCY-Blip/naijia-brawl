@@ -68,6 +68,13 @@ body {
   box-shadow: 0 3px 0 rgba(200, 150, 150, 0.16);
 }
 .bgm-now.off { color: #ab9a9e; background: rgba(255, 255, 255, 0.35); }
+.gp-status {
+  display: block; width: fit-content; margin-top: 8px; padding: 6px 14px; border-radius: 999px;
+  background: rgba(233, 244, 255, 0.62); border: 2px solid #fff; color: #5f8194;
+  font-weight: 800; font-size: 13px; letter-spacing: 0.02em;
+  box-shadow: 0 3px 0 rgba(130, 170, 195, 0.16);
+}
+.gp-status.on { background: #e2f4ff; color: #2f7ea3; box-shadow: 0 3px 0 rgba(95, 180, 214, 0.28); }
 .diff-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-weight: 800; color: #7a5d63; font-size: 15px; }
 .diff-row span { margin-right: 4px; }
 .chip {
@@ -170,6 +177,17 @@ body {
 .team-col h3 { margin: 0 0 5px; font-size: 15.5px; font-weight: 900; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .team-col h3 .muted { font-size: 12px; font-weight: 700; }
 .slots { display: flex; gap: 10px; }
+.slots.five { gap: 6px; }
+.slots.five .slot { min-height: 68px; }
+.slots.five .slot .ord { font-size: 9.5px; padding: 1px 5px; }
+.slots.five .slot .hint { font-size: 10px; line-height: 1.25; padding: 0 2px; text-align: center; }
+.slots.few .slot { flex: 0 0 calc((100% - 20px) / 3); }
+.god-count {
+  display: none; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 7px;
+  font-size: 12px; font-weight: 800; color: #7a5d63;
+}
+.god-count.on { display: flex; }
+.god-count .chip { padding: 4px 10px; font-size: 12px; box-shadow: 0 2px 0 rgba(200, 150, 150, 0.2); }
 .slot {
   flex: 1; border-radius: 16px; border: 2.5px dashed rgba(150, 120, 125, 0.35); background: rgba(255, 255, 255, 0.55);
   min-height: 72px; display: flex; align-items: center; justify-content: center; flex-direction: column;
@@ -346,6 +364,53 @@ kbd {
 .ft-table .pos { color: #2f8f3f; font-weight: 900; }
 .ft-table .neg { color: #d64545; font-weight: 900; }
 .ft-foot { margin-top: 10px; font-size: 12.5px; color: #8a7479; line-height: 1.65; }
+
+/* 手柄光标：只在用手柄操作菜单时出现 */
+.gp-focus {
+  outline: 4px solid #5fb4d6 !important; outline-offset: 3px;
+  box-shadow: 0 0 0 7px rgba(95, 180, 214, 0.16), 0 10px 20px rgba(95, 180, 214, 0.22) !important;
+}
+.char-card.gp-focus { transform: translateY(-4px); }
+.btn.gp-focus, .chip.gp-focus, .modal-close.gp-focus { outline-offset: 2px; }
+
+/* ---------------- 键位提示（手柄键帽 / 底部提示条） ---------------- */
+.pad-hints {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%);
+  z-index: 60; display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 12px;
+  max-width: calc(100vw - 24px); padding: 8px 16px; border-radius: 22px;
+  background: rgba(255, 255, 255, 0.88); border: 2.5px solid #fff;
+  box-shadow: 0 8px 22px rgba(180, 140, 140, 0.22), 0 3px 0 rgba(200, 150, 150, 0.18);
+  color: #5a4048; font-size: 13px; font-weight: 800; letter-spacing: 0.01em;
+  pointer-events: none; user-select: none;
+}
+.pad-hints.on { display: flex; }
+.ph-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; line-height: 1.2; }
+.ph-key {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 23px; padding: 0 7px;
+  border-radius: 7px; background: #fff6ea; border: 2px solid #fff; color: #8a5a2e;
+  box-shadow: 0 2px 0 #e2c6ab; font-size: 11.5px; font-weight: 900; font-style: normal; line-height: 1; white-space: nowrap;
+}
+.ph-key.tone-a { background: #4eaa62; color: #fff; box-shadow: 0 2px 0 #2f7f45; }
+.ph-key.tone-b { background: #df5f68; color: #fff; box-shadow: 0 2px 0 #b23b44; }
+.ph-key.tone-x { background: #4a97dd; color: #fff; box-shadow: 0 2px 0 #2f73b3; }
+.ph-key.tone-y { background: #dfa332; color: #fff; box-shadow: 0 2px 0 #b6801c; }
+.ph-key.tone-lb, .ph-key.tone-rb { background: #7d93a8; color: #fff; box-shadow: 0 2px 0 #5b7187; }
+.ph-key.tone-dir { background: #6f5b61; color: #fff; box-shadow: 0 2px 0 #4d3d42; }
+.ph-key.tone-start { background: #57444b; color: #fff; box-shadow: 0 2px 0 #392b30; }
+.overlay-hints {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px;
+  margin: -4px 0 14px; font-size: 12.5px; font-weight: 800; color: #6b5258;
+}
+.modal-pad-hint {
+  display: none; margin-left: auto; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  font-size: 12.5px; font-weight: 800; color: #7a5d63;
+}
+body.has-pad .modal-pad-hint { display: flex; }
+.modal-close { flex: none; }
+/* 有手柄接入时底部提示条出现，避免挡住页面最下方内容 */
+body.has-pad #screen-title { padding-bottom: 74px; }
+body.has-pad #screen-select { padding-bottom: 80px; }
+body.has-pad #screen-result { padding-bottom: 78px; }
 
 /* 滚动条 */
 ::-webkit-scrollbar { width: 10px; height: 10px; }

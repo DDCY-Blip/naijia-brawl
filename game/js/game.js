@@ -17,6 +17,7 @@
     easy: { name: '简单', win: 16, lose: -6, hint: 'AI 反应慢、很少防御，适合熟悉手感' },
     normal: { name: '普通', win: 28, lose: -14, hint: 'AI 会防御、会脱壳、会接技能' },
     hard: { name: '困难', win: 42, lose: -22, hint: 'AI 反应快、连段稳，奥义不吝啬' },
+    god: { name: '直面奶神', win: 60, lose: -30, hint: 'AI 近乎读招：极快切入、几乎必防必脱壳，连段与奥义毫不留情' },
   };
   const save = { pts: 0, wins: 0, losses: 0, diff: 'normal' };
   try { Object.assign(save, JSON.parse(window.localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) { /* ignore */ }
@@ -31,7 +32,7 @@
     ended: false, endDelay: 0, matchLog: [[], []], prevF: [null, null], lastResult: null,
     frameTab: 'wa',
   };
-  const sel = { p1: [], p2: [], itemId: 'candy', itemId2: 'candy', summonId: 'cat', summonId2: 'cat', pick: 0, infoId: 'wa' };
+  const sel = { p1: [], p2: [], itemId: 'candy', itemId2: 'candy', summonId: 'cat', summonId2: 'cat', pick: 0, infoId: 'wa', aiCount: 3 };
 
   function sfx(key, o) { try { A.sfx(key, o); } catch (e) { /* ignore */ } }
 
@@ -55,6 +56,10 @@
   // ============================== 界面切换 ==============================
   function showScreen(name) {
     G.screen = name;
+    padFocusEl = null;
+    padFocusKey = '';
+    padAutoFocus = false;
+    clearPadFocusRing();
     document.querySelectorAll('.screen').forEach(function (el) { el.classList.toggle('active', el.id === 'screen-' + name); });
     if (name !== 'battle') {
       if (G.ui.paused) { G.ui.paused = false; }
@@ -136,21 +141,29 @@
     });
   }
 
-  function randTeam(avoid) {
+  function randTeam(avoid, count) {
     avoid = avoid || [];
+    const want = count || 3;
     const pool = D.CHAR_LIST.slice();
     for (let i = pool.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; const t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
     const pref = pool.filter(function (c) { return avoid.indexOf(c) < 0; });
     const rest = pool.filter(function (c) { return avoid.indexOf(c) >= 0; });
-    return pref.concat(rest).slice(0, 3).map(function (c) { return { charId: c, itemId: D.CHARS[c].defaultItem, summonId: D.CHARS[c].defaultSummon || 'cat' }; });
+    return pref.concat(rest).slice(0, want).map(function (c) { return { charId: c, itemId: D.CHARS[c].defaultItem, summonId: D.CHARS[c].defaultSummon || 'cat' }; });
   }
 
   function is2P() { return G.mode === '2p'; }
+  // 直面奶神（单人最高难度）：挑战者可派全部 5 位角色，AI 阵容 1~3 人可选
+  function godSolo() { return G.diff === 'god' && !is2P(); }
+  function p1TeamCap() { return godSolo() ? 5 : 3; }
   function pickSide() { return is2P() ? sel.pick : 0; }
   function teamOf(side) { return side === 0 ? sel.p1 : sel.p2; }
   function itemOf(side) { return side === 0 ? sel.itemId : sel.itemId2; }
   function summonOf(side) { return side === 0 ? sel.summonId : sel.summonId2; }
   function hintDefault(side) {
+    if (godSolo()) {
+      if (side === 0) return '可派全部 5 位角色 · 点角色卡加入 / 移出（先发在前）';
+      return 'AI · 直面奶神 · ' + sel.p2.length + ' 人';
+    }
     if (!is2P()) return side === 0 ? '点角色卡加入 / 移出（先发在前）' : ('AI · ' + DIFF[G.diff].name);
     return 'P' + (side + 1) + ' 选人 · 点卡片加入 / 移出（先发在前）';
   }
@@ -179,7 +192,8 @@
     if (!D.ITEMS[sel.itemId2]) sel.itemId2 = 'candy';
     if (!D.SUMMONS[sel.summonId]) sel.summonId = 'cat';
     if (!D.SUMMONS[sel.summonId2]) sel.summonId2 = 'cat';
-    sel.p1 = sel.p1.filter(function (e) { return D.CHARS[e.charId]; }).slice(0, 3);
+    const god = !two && G.diff === 'god';
+    sel.p1 = sel.p1.filter(function (e) { return D.CHARS[e.charId]; }).slice(0, god ? 5 : 3);
     sel.p1.forEach(function (e) { e.itemId = sel.itemId; e.summonId = sel.summonId; });
     if (two) {
       // 双人模式：双方各自选 3 人，P2 阵容不再随机
@@ -188,6 +202,12 @@
         if (!D.ITEMS[e.itemId]) e.itemId = D.CHARS[e.charId].defaultItem;
         if (!D.SUMMONS[e.summonId]) e.summonId = D.CHARS[e.charId].defaultSummon || 'cat';
       });
+    } else if (god) {
+      // 直面奶神：AI 阵容 1~3 人可选，挑战者最多可派全部 5 位角色
+      if (!(sel.aiCount >= 1 && sel.aiCount <= 3)) sel.aiCount = 3;
+      if (!keepP2 || sel.p2.length !== sel.aiCount) {
+        sel.p2 = randTeam(sel.p1.map(function (e) { return e.charId; }), sel.aiCount);
+      }
     } else if (!keepP2 || sel.p2.length !== 3) {
       sel.p2 = randTeam(sel.p1.map(function (e) { return e.charId; }));
     }
@@ -195,10 +215,12 @@
     // 双人模式若 P1 沿用上次已选满的阵容、而 P2 还是空的，直接把选人方切到 P2
     if (two && sel.p1.length === 3 && sel.p2.length === 0) sel.pick = 1;
     $('sel-diff-tag').textContent = '难度 · ' + DIFF[G.diff].name + (two ? ' · P2 由玩家操控' : ' · 对手为 AI');
-    $('sel-desc').textContent = two
-      ? '双人本地对战：P1 和 P2 轮流从下面选 3 位角色（第 1 位先发，倒下后第 2 位接力，最后是第 3 位），每人再选一种添加剂和一只奶伴。点角色卡加入或移出，点卡片上方的小 × 或槽位上的 × 也能移出。'
-      : '按顺序选出 3 位角色：第 1 位先发，倒下后第 2 位接力，最后是第 3 位；再从下面挑选整场携带的添加剂（I 键）与奶伴（O 键）。点角色卡加入或移出，点卡片上方的小 × 也能移出。';
-    $('btn-start-battle').textContent = two ? '开始双人对战' : '开始对战';
+    $('sel-desc').textContent = god
+      ? '直面奶神 · 挑战赛：AI 血量 / 伤害 / 移速 ×2，所有招式 0 帧起手。挑战者可派出全部 5 位角色（先发在前，1~5 人），并在右侧自选奶神阵容 1~3 人。点角色卡加入或移出，再挑选添加剂与奶伴。'
+      : (two
+        ? '双人本地对战：P1 和 P2 轮流从下面选 3 位角色（第 1 位先发，倒下后第 2 位接力，最后是第 3 位），每人再选一种添加剂和一只奶伴。点角色卡加入或移出，点卡片上方的小 × 或槽位上的 × 也能移出。'
+        : '按顺序选出 3 位角色：第 1 位先发，倒下后第 2 位接力，最后是第 3 位；再从下面挑选整场携带的添加剂（I 键）与奶伴（O 键）。点角色卡加入或移出，点卡片上方的小 × 也能移出。');
+    $('btn-start-battle').textContent = god ? '挑战奶神' : (two ? '开始双人对战' : '开始对战');
     refreshSelect();
     showScreen('select');
   }
@@ -207,12 +229,13 @@
     sel.infoId = cid;
     const two = is2P();
     const side = pickSide(), arr = teamOf(side), other = teamOf(1 - side);
+    const cap = (side === 0 && godSolo()) ? 5 : 3;
     const idx = arr.findIndex(function (e) { return e.charId === cid; });
     let flash = '';
     if (idx >= 0) {
       arr.splice(idx, 1); sfx('deny');
-    } else if (arr.length >= 3) {
-      sfx('deny'); flash = 'P' + (side + 1) + ' 阵容已满 3 人，先点 × 移出一位';
+    } else if (arr.length >= cap) {
+      sfx('deny'); flash = 'P' + (side + 1) + ' 阵容已满 ' + cap + ' 人' + (cap === 5 ? '（已派全部角色）' : '') + '，先点 × 移出一位';
     } else {
       arr.push({ charId: cid, itemId: itemOf(side), summonId: summonOf(side) }); sfx('select');
       // 双人模式：一方刚选满 3 人且另一方还是空的时候，自动把选人方交给另一位
@@ -247,18 +270,23 @@
   }
 
   function renderSlots() {
-    const ordTxt = ['先发', '第2位', '第3位'];
-    const two = is2P();
+    const ordTxt = ['先发', '第2位', '第3位', '第4位', '第5位'];
+    const two = is2P(), god = godSolo();
+    const caps = [god ? 5 : 3, two ? 3 : (god ? sel.aiCount : 3)];
     for (let side = 0; side < 2; side++) {
       const box = $(side === 0 ? 'slots-p1' : 'slots-p2');
       const arr = teamOf(side);
       const interactive = side === 0 || two;
+      const n = Math.max(1, Math.min(5, caps[side] || 3));
       box.innerHTML = '';
-      for (let i = 0; i < 3; i++) {
+      box.classList.toggle('five', n === 5);
+      box.classList.toggle('few', n < 3);
+      for (let i = 0; i < n; i++) {
         const e = arr[i], d = document.createElement('div');
         if (e) {
           const ch = D.CHARS[e.charId];
           d.className = 'slot filled' + (interactive ? '' : ' static');
+          d.dataset.gpKey = 'slot:' + side + ':' + i;
           d.title = interactive ? '点击查看详情，点 × 移出' : '点击查看详情';
           d.innerHTML = '<span class="ord">' + ordTxt[i] + '</span>' + (interactive ? '<span class="rm" title="移出">×</span>' : '') +
             '<canvas width="64" height="64"></canvas><span class="nm">' + ch.name + '</span>';
@@ -275,7 +303,7 @@
           d.className = 'slot empty static';
         } else {
           d.className = 'slot empty';
-          d.innerHTML = '<span class="ord">' + ordTxt[i] + '</span><span class="q">?</span><span class="hint">点上方角色卡加入</span>';
+          d.innerHTML = '<span class="ord">' + ordTxt[i] + '</span><span class="q">?</span><span class="hint">' + (n === 5 ? '点卡片加入' : '点上方角色卡加入') + '</span>';
         }
         box.appendChild(d);
       }
@@ -289,6 +317,7 @@
       const it = D.ITEMS[id];
       const b = document.createElement('button');
       b.className = 'item-btn' + (curId === id ? ' on' : '');
+      b.dataset.gpKey = 'item:' + id;
       b.innerHTML = '<span class="dot" style="background:' + it.color + '"></span><span><b>' + it.name + '</b><span>' + it.desc + '</span></span>';
       b.addEventListener('click', function () {
         const sd = pickSide();
@@ -307,6 +336,7 @@
       const sm = D.SUMMONS[id];
       const b = document.createElement('button');
       b.className = 'item-btn summon-btn' + (curId === id ? ' on' : '');
+      b.dataset.gpKey = 'summon:' + id;
       b.innerHTML = '<span class="dot" style="background:' + sm.color + '"></span><span><b>' + sm.name + '</b><span>' + sm.desc + '</span></span>';
       b.addEventListener('click', function () {
         const sd = pickSide();
@@ -319,7 +349,7 @@
   }
 
   function refreshSelect() {
-    const two = is2P(), active = pickSide();
+    const two = is2P(), active = pickSide(), god = godSolo();
     D.CHAR_LIST.forEach(function (cid) {
       const i1 = sel.p1.findIndex(function (e) { return e.charId === cid; });
       const i2 = sel.p2.findIndex(function (e) { return e.charId === cid; });
@@ -332,8 +362,8 @@
       t2.style.display = (two && i2 >= 0) ? 'flex' : 'none';
       t2.textContent = i2 >= 0 ? ('P2 ' + (i2 + 1)) : 'P2';
     });
-    $('t1-name').textContent = two ? 'P1 阵容' : '我方阵容';
-    $('t2-name').textContent = two ? 'P2 阵容' : '对手阵容';
+    $('t1-name').textContent = two ? 'P1 阵容' : (god ? '我方阵容（可上 5 人）' : '我方阵容');
+    $('t2-name').textContent = two ? 'P2 阵容' : (god ? '奶神阵容' : '对手阵容');
     $('p1-hint').textContent = hintDefault(0); $('p1-hint').style.color = '';
     $('p2-hint').textContent = hintDefault(1); $('p2-hint').style.color = '';
     $('item-who').textContent = two ? ('P' + (active + 1) + ' 添加剂') : '添加剂';
@@ -345,11 +375,20 @@
     $('team-p1').classList.toggle('picking', two && active === 0);
     $('team-p2').classList.toggle('picking', two && active === 1);
     $('btn-reroll').style.display = two ? 'none' : '';
+    const gc = $('god-count');
+    if (gc) {
+      gc.classList.toggle('on', god && !two);
+      gc.querySelectorAll('.chip').forEach(function (b) { b.classList.toggle('on', Number(b.getAttribute('data-n')) === (sel.aiCount || 3)); });
+    }
     renderSlots(); renderItems(); renderSummons(); renderInfo();
-    const ready = sel.p1.length === 3 && (!two || sel.p2.length === 3);
+    const ready = god
+      ? (sel.p1.length >= 1 && sel.p1.length <= 5 && sel.p2.length === sel.aiCount)
+      : (sel.p1.length === 3 && (!two || sel.p2.length === 3));
+    $('btn-start-battle').textContent = god ? '挑战奶神' : (two ? '开始双人对战' : '开始对战');
     $('btn-start-battle').disabled = !ready;
     $('btn-start-battle').style.opacity = ready ? '1' : '0.5';
     $('btn-start-battle').style.cursor = ready ? 'pointer' : 'not-allowed';
+    if (G.screen === 'select') syncPadFocus();
   }
 
   function bindSelect() {
@@ -357,11 +396,20 @@
     $('pick-p2').addEventListener('click', function () { sel.pick = 1; sfx('ui'); refreshSelect(); });
     $('btn-reroll').addEventListener('click', function () {
       if (is2P()) return;
-      sel.p2 = randTeam(sel.p1.map(function (e) { return e.charId; }));
+      sel.p2 = randTeam(sel.p1.map(function (e) { return e.charId; }), godSolo() ? sel.aiCount : 3);
       sfx('select'); refreshSelect();
     });
     $('btn-start-battle').addEventListener('click', function () {
       const two = is2P();
+      if (godSolo()) {
+        if (sel.p1.length < 1) { sel.pick = 0; sfx('deny'); refreshSelect(); flashHint(0, '至少选择 1 位角色出战，挑战奶神'); return; }
+        if (sel.p2.length !== sel.aiCount) {
+          sel.p2 = randTeam(sel.p1.map(function (e) { return e.charId; }), sel.aiCount);
+          refreshSelect();
+        }
+        A.unlock(); sfx('select'); startBattle();
+        return;
+      }
       let side = -1;
       if (sel.p1.length !== 3) side = 0;
       else if (two && sel.p2.length !== 3) side = 1;
@@ -374,6 +422,15 @@
       A.unlock(); sfx('select'); startBattle();
     });
     $('btn-back-title').addEventListener('click', function () { sfx('ui'); refreshTitle(); showScreen('title'); });
+    document.querySelectorAll('#god-count .chip').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const n = parseInt(b.getAttribute('data-n'), 10);
+        if (!(n >= 1 && n <= 3)) return;
+        sel.aiCount = n;
+        sel.p2 = randTeam(sel.p1.map(function (e) { return e.charId; }), n);
+        sfx('select'); refreshSelect();
+      });
+    });
   }
 
   // ============================== 对战 ==============================
@@ -404,12 +461,27 @@
       if (dir) { if (held[code]) res[m.act] = true; }
       else if (press[side][m.act]) res[m.act] = true;
     }
+    // 手柄：方向持续按住；按键取最近一次轮询到的新按下（边沿），与键盘可同时使用
+    const ps = padForSide(side);
+    if (ps) {
+      if (ps.held.left) res.left = true;
+      if (ps.held.right) res.right = true;
+      if (ps.held.up) res.up = true;
+      if (ps.held.down) res.down = true;
+    }
+    const pp = padPress[side];
+    if (pp) {
+      for (const act in pp) if (pp[act]) res[act] = true;
+    }
     return res;
   }
 
   function startBattle() {
     const two = G.mode === '2p';
-    if (sel.p1.length !== 3 || (two && sel.p2.length !== 3)) return;
+    const god = !two && G.diff === 'god';
+    if (god) {
+      if (sel.p1.length < 1 || sel.p1.length > 5 || sel.p2.length !== sel.aiCount) return;
+    } else if (sel.p1.length !== 3 || (two && sel.p2.length !== 3)) return;
     const smOf = function (e) { return (D.SUMMONS[e.summonId] ? e.summonId : (D.CHARS[e.charId].defaultSummon || 'cat')); };
     const lineups = [
       sel.p1.map(function (e) {
@@ -423,10 +495,15 @@
     ];
     const mode = G.mode === '2p' ? '2p' : 'solo';
     G.ui = { mode: mode, paused: false, debug: !!(G.ui && G.ui.debug) };
+    G.ui.device = [padForSide(0) ? 'pad' : 'kb', (mode === '2p' && padForSide(1)) ? 'pad' : 'kb'];
     G.battle = new E.Battle({ lineups: lineups, ai: [false, mode !== '2p'], difficulty: G.diff });
     G.ended = false; G.endDelay = 0; G.matchLog = [[], []];
     G.prevF = [G.battle.fighters[0], G.battle.fighters[1]];
     held = {}; press = [{}, {}];
+    padPress = [{}, {}];
+    padFocusEl = null; padFocusKey = '';
+    padAutoFocus = false;
+    clearPadFocusRing();
     lastTs = 0; acc = 0;
     $('overlay-pause').classList.add('hidden');
     showScreen('battle');
@@ -439,7 +516,11 @@
     G.ui.paused = next;
     $('overlay-pause').classList.toggle('hidden', !next);
     press = [{}, {}];
-    if (next) held = {};
+    padPress = [{}, {}];
+    padFocusEl = null;
+    clearPadFocusRing();
+    padAutoFocus = next && lastDevice === 'pad';
+    if (next) { held = {}; padFocusKey = ''; }
     A.bgm(next ? 'pause' : 'battle');
     sfx(next ? 'ui' : 'select');
   }
@@ -459,6 +540,7 @@
     if (!b) return;
     const inArr = [buildCtrl(0), buildCtrl(1)];
     press = [{}, {}];
+    padPress = [{}, {}];
     if (b.phase === 'end') b.step(null); else b.step(inArr);
     // 音效
     const list = b.takeSfx();
@@ -527,12 +609,14 @@
       card.querySelector('.t-name').textContent = s === 0 ? (solo ? '我方' : 'P1') : (solo ? '对手（AI）' : 'P2');
       card.querySelector('.t-flag').textContent = won ? '胜' : '负';
       const box = $('res-mem' + s); box.innerHTML = '';
-      // 固定展示整队 3 人：上过场的按战报显示，没轮到上场的标「未上场」
-      for (let i = 0; i < 3; i++) {
+      // 按实际阵容人数展示（普通 3 人 / 直面奶神我方最多 5 人、奶神 1~3 人）：上过场的按战报显示，没轮到上场的标「未上场」
+      const lineup = (res.lineups && res.lineups[s]) || [];
+      const shown = Math.min(5, Math.max(3, lineup.length));
+      for (let i = 0; i < shown; i++) {
         let m = res.log[s][i];
         if (!m) {
-          const e = res.lineups && res.lineups[s] && res.lineups[s][i];
-          if (!e) break;
+          const e = lineup[i];
+          if (!e) continue;
           m = { charId: e.charId, name: D.CHARS[e.charId].name, dmg: 0, hits: 0, down: false, unused: true };
         }
         const d = document.createElement('div');
@@ -707,6 +791,7 @@
   // ============================== 键盘 ==============================
   function onKeyDown(e) {
     const code = e.code || e.key;
+    lastDevice = 'kb';
     if (code === 'F1') {
       e.preventDefault();
       if (G.screen === 'battle') toggleDebug();
@@ -723,6 +808,7 @@
     if (G.screen === 'battle') e.preventDefault();
     if (e.repeat) return;
     held[code] = true;
+    if (G.screen === 'battle' && G.ui.device) G.ui.device[m.side] = 'kb';
     if (G.screen === 'battle' && !G.ui.paused) press[m.side][m.act] = true;
   }
   function onKeyUp(e) {
@@ -730,11 +816,378 @@
     if (KEYMAP[code]) { delete held[code]; if (G.screen === 'battle') e.preventDefault(); }
   }
 
+  // ============================== 手柄（Gamepad API） ==============================
+  // 对战：标准布局手柄直接映射为 10 个动作（见 js/gamepad.js 与玩法说明）。
+  // 菜单：十字键 / 左摇杆移动光标（长按连发），A 确认当前光标，Start 执行主操作
+  //      （标题=开始对战 / 选人=开始对战 / 结算=再来一场 / 暂停=继续），B 返回。
+  // 第一个接入的手柄 = P1，第二个 = P2；单人模式只有 P2 槽位有手柄时也能控 P1。
+  const GP = window.NAIJIA_GAMEPAD || null;
+  const padTracker = GP ? GP.createTracker() : null;
+  let padState = { pads: [], slots: [null, null], connected: 0 };
+  let padPress = [{}, {}];
+  let padMenuScreen = '';
+  let padFocusEl = null, padFocusKey = '';
+  let padAudioTried = false;
+  let padAutoFocus = false;
+  let padHintSig = '';
+  let lastDevice = 'kb';
+
+  function padForSide(side) {
+    if (!padState || !padState.slots) return null;
+    if (side === 1) return G.ui.mode === '2p' ? padState.slots[1] : null;
+    return padState.slots[0] || (G.ui.mode === '2p' ? null : padState.slots[1]);
+  }
+
+  function updatePadStatus() {
+    const el = $('gp-status');
+    const sl = padState && padState.slots ? padState.slots : [null, null];
+    const two = (G.screen === 'select' ? G.mode : G.ui.mode) === '2p';
+    let a = !!sl[0], b = !!sl[1];
+    if (!two && !a && b) { a = true; b = false; } // 单人模式 P2 槽位的手柄接管 P1
+    const who = [];
+    if (a) who.push('P1');
+    if (b) who.push('P2');
+    if (el) {
+      const txt = who.length ? ('手柄已连接：' + who.join(' / ')) : '手柄：未连接（按下手柄任意键唤醒）';
+      if (el.textContent !== txt) el.textContent = txt;
+      el.classList.toggle('on', who.length > 0);
+    }
+    if (document.body) document.body.classList.toggle('has-pad', who.length > 0);
+    if (!who.length && (padFocusEl || padFocusKey)) { padFocusEl = null; padFocusKey = ''; clearPadFocusRing(); padAutoFocus = false; }
+  }
+
+  function padModalEl() {
+    const list = document.querySelectorAll('.modal');
+    for (let i = 0; i < list.length; i++) if (!list[i].classList.contains('hidden')) return list[i];
+    return null;
+  }
+
+  // 各界面底部的手柄键位提示（键帽 + 说明）
+  const PAD_HINTS = {
+    title: [['摇杆/十字键', '选择', 'dir'], ['A', '确认', 'a'], ['Start', '开始对战', 'start']],
+    select: [['摇杆/十字键', '移动光标', 'dir'], ['A', '选人 / 确认', 'a'], ['B', '返回', 'b'], ['Start', '开始对战', 'start']],
+    result: [['摇杆/十字键', '选择', 'dir'], ['A', '确认', 'a'], ['B', '返回', 'b'], ['Start', '再来一场', 'start']],
+  };
+  function updatePadHints() {
+    const el = $('pad-hints'); if (!el) return;
+    const connected = !!(padState && padState.connected);
+    const list = PAD_HINTS[G.screen];
+    const modal = connected ? padModalEl() : null;
+    const show = !!(connected && list && G.screen !== 'battle' && !modal);
+    const sig = show ? G.screen : '';
+    if (sig === padHintSig) return;
+    padHintSig = sig;
+    if (!show) { el.classList.remove('on'); el.innerHTML = ''; return; }
+    let html = '';
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      html += '<span class="ph-item"><i class="ph-key tone-' + it[2] + '">' + it[0] + '</i>' + it[1] + '</span>';
+    }
+    el.innerHTML = html;
+    el.classList.add('on');
+  }
+
+  function clearPadFocusRing() {
+    const list = document.querySelectorAll('.gp-focus');
+    for (let i = 0; i < list.length; i++) list[i].classList.remove('gp-focus');
+  }
+
+  function padVisible(el) {
+    if (!el || el.disabled) return false;
+    if (el.closest && el.closest('.hidden')) return false;
+    const cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    if (r && (r.width <= 0 || r.height <= 0)) return false;
+    return true;
+  }
+
+  function padMenuItems() {
+    let list;
+    if (G.screen === 'title') list = document.querySelectorAll('#screen-title button:not([disabled])');
+    else if (G.screen === 'select') list = document.querySelectorAll('#screen-select .char-card, #screen-select button:not([disabled]), #screen-select .slot.filled:not(.static)');
+    else if (G.screen === 'result') list = document.querySelectorAll('#screen-result button:not([disabled])');
+    else if (G.screen === 'battle') list = G.ui.paused ? document.querySelectorAll('#overlay-pause button:not([disabled])') : [];
+    else list = [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) if (padVisible(list[i])) out.push(list[i]);
+    return out;
+  }
+
+  function padFocusKeyOf(el) {
+    if (!el) return '';
+    if (el.id) return 'id:' + el.id;
+    const ds = el.dataset || {};
+    if (ds.gpKey) return ds.gpKey;
+    if (ds.cid) return 'card:' + ds.cid;
+    if (ds.diff) return 'diff:' + ds.diff;
+    return '';
+  }
+
+  function applyPadFocus(items, idx) {
+    clearPadFocusRing();
+    if (!items || !items[idx]) { padFocusEl = null; return null; }
+    padFocusEl = items[idx];
+    padFocusEl.classList.add('gp-focus');
+    padFocusKey = padFocusKeyOf(padFocusEl);
+    if (padFocusEl.scrollIntoView) {
+      try { padFocusEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* ignore */ }
+    }
+    // 选人页：光标落到角色卡时同步右侧详情
+    if (G.screen === 'select' && padFocusEl.classList.contains('char-card')) {
+      const cid = padFocusEl.getAttribute('data-cid');
+      if (cid && sel.infoId !== cid) { sel.infoId = cid; renderInfo(); }
+    }
+    return padFocusEl;
+  }
+
+  function ensurePadFocus() {
+    const items = padMenuItems();
+    if (!items.length) { clearPadFocusRing(); padFocusEl = null; return null; }
+    if (padFocusEl && items.indexOf(padFocusEl) >= 0) {
+      padFocusEl.classList.add('gp-focus');
+      return padFocusEl;
+    }
+    let idx = -1;
+    if (padFocusKey) {
+      for (let i = 0; i < items.length; i++) if (padFocusKeyOf(items[i]) === padFocusKey) { idx = i; break; }
+    }
+    if (idx < 0) idx = 0;
+    return applyPadFocus(items, idx);
+  }
+
+  // 选人页 DOM 重绘（槽位 / 添加剂 / 奶伴列表）后，把光标环找回来
+  function syncPadFocus() {
+    if (!padFocusKey) return;
+    const items = padMenuItems();
+    if (!items.length) return;
+    let found = null;
+    for (let i = 0; i < items.length; i++) if (padFocusKeyOf(items[i]) === padFocusKey) { found = items[i]; break; }
+    if (!found) found = items[0];
+    clearPadFocusRing();
+    padFocusEl = found;
+    found.classList.add('gp-focus');
+    padFocusKey = padFocusKeyOf(found);
+  }
+
+  function rectOverlap(a0, a1, b0, b1) { return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)); }
+
+  // 按屏幕几何位置移动光标：先取沿方向最近的一层（边缘间隙最小），
+  // 再在同层内按垂直于方向的距离选最近；左右只在同一行内移动，不会从整行按钮跳到下一行。
+  function movePadFocus(dir) {
+    const items = padMenuItems();
+    if (!items.length) return;
+    let cur = padFocusEl && items.indexOf(padFocusEl) >= 0 ? padFocusEl : null;
+    if (!cur) cur = ensurePadFocus();
+    if (!cur) return;
+    const cr = cur.getBoundingClientRect();
+    const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
+    const horiz = dir === 'left' || dir === 'right';
+    const alignedList = [], fallbackList = [];
+    for (let i = 0; i < items.length; i++) {
+      const el = items[i];
+      if (el === cur) continue;
+      const r = el.getBoundingClientRect();
+      const dxc = (r.left + r.width / 2) - cx, dyc = (r.top + r.height / 2) - cy;
+      let primary, perp;
+      if (dir === 'left') { if (dxc > -8) continue; primary = Math.max(0, cr.left - r.right); perp = Math.abs(dyc); }
+      else if (dir === 'right') { if (dxc < 8) continue; primary = Math.max(0, r.left - cr.right); perp = Math.abs(dyc); }
+      else if (dir === 'up') { if (dyc > -8) continue; primary = Math.max(0, cr.top - r.bottom); perp = Math.abs(dxc); }
+      else { if (dyc < 8) continue; primary = Math.max(0, r.top - cr.bottom); perp = Math.abs(dxc); }
+      let aligned;
+      if (horiz) {
+        const ov = rectOverlap(cr.top, cr.bottom, r.top, r.bottom);
+        aligned = ov >= Math.min(14, Math.min(cr.height, r.height) * 0.4);
+      } else {
+        const ov = rectOverlap(cr.left, cr.right, r.left, r.right);
+        aligned = ov >= Math.min(16, Math.min(cr.width, r.width) * 0.35);
+      }
+      const cand = { i: i, primary: primary, perp: perp };
+      if (aligned) alignedList.push(cand);
+      else if (!horiz && perp <= primary * 1.2 + 120) fallbackList.push(cand);
+    }
+    const pool = alignedList.length ? alignedList : fallbackList;
+    if (!pool.length) return;
+    let minP = Infinity;
+    for (let i = 0; i < pool.length; i++) if (pool[i].primary < minP) minP = pool[i].primary;
+    let best = null;
+    for (let i = 0; i < pool.length; i++) {
+      const c = pool[i];
+      if (c.primary > minP + 20) continue;
+      if (!best || c.perp < best.perp - 0.5 || (Math.abs(c.perp - best.perp) <= 0.5 && c.primary < best.primary)) best = c;
+    }
+    if (best) applyPadFocus(items, best.i);
+  }
+
+  function activatePadFocus() {
+    const el = ensurePadFocus();
+    if (!el || el.disabled) return false;
+    el.click();
+    return true;
+  }
+
+  // Start 键的主操作：各界面直接执行最主要的动作，不再依赖当前光标位置
+  function padPrimaryAction() {
+    if (G.screen === 'title') {
+      const el = $('btn-solo');
+      if (el && !el.disabled) { el.click(); return true; }
+    } else if (G.screen === 'select') {
+      const el = $('btn-start-battle');
+      if (el && !el.disabled) { el.click(); return true; }
+      if (godSolo()) {
+        sel.pick = 0; sfx('deny'); refreshSelect();
+        flashHint(0, '至少选择 1 位角色出战，再挑战奶神');
+        return true;
+      }
+      const two = is2P();
+      let side = 0;
+      if (sel.p1.length === 3 && two) side = 1;
+      const need = Math.max(0, 3 - teamOf(side).length);
+      sel.pick = side; sfx('deny'); refreshSelect();
+      if (need > 0) flashHint(side, 'P' + (side + 1) + ' 还差 ' + need + ' 位角色，选满 3 人才能开战');
+      return true;
+    } else if (G.screen === 'result') {
+      const el = $('btn-again');
+      if (el && !el.disabled) { el.click(); return true; }
+    } else if (G.screen === 'battle' && G.ui.paused) {
+      togglePause(false); return true;
+    }
+    return false;
+  }
+
+  function padGoBack() {
+    if (G.screen === 'select') {
+      const el = $('btn-back-title');
+      if (el) { el.click(); return true; }
+    }
+    if (G.screen === 'result') {
+      const el = $('btn-res-title');
+      if (el) { el.click(); return true; }
+    }
+    if (G.screen === 'battle' && G.ui.paused) { togglePause(false); return true; }
+    return false;
+  }
+
+  function padScrollModal(modal, dy) {
+    const body = modal.querySelector('.modal-body');
+    if (body) body.scrollTop += dy;
+  }
+
+  function padSwitchFrameTab(modal, delta) {
+    if (modal.id !== 'modal-frames' || !D.CHAR_LIST || !D.CHAR_LIST.length) return;
+    let i = D.CHAR_LIST.indexOf(G.frameTab);
+    i = ((i + delta) % D.CHAR_LIST.length + D.CHAR_LIST.length) % D.CHAR_LIST.length;
+    G.frameTab = D.CHAR_LIST[i];
+    renderFrames(G.frameTab);
+    sfx('ui');
+  }
+
+  function handleModalPad(st, modal) {
+    clearPadFocusRing();
+    for (let s = 0; s < 2; s++) {
+      const ps = st.slots[s]; if (!ps) continue;
+      const e = ps.edge, rp = ps.repeat;
+      if (e.light || e.skill || e.pause) {
+        closeModal(modal.id); sfx('ui');
+        if (lastDevice === 'pad') padAutoFocus = true;
+        return;
+      }
+      if (e.up || rp.up) { padScrollModal(modal, -90); return; }
+      if (e.down || rp.down) { padScrollModal(modal, 90); return; }
+      if (e.left || rp.left) { padSwitchFrameTab(modal, -1); return; }
+      if (e.right || rp.right) { padSwitchFrameTab(modal, 1); return; }
+    }
+  }
+
+  function handleMenuPad(st) {
+    for (let s = 0; s < 2; s++) {
+      const ps = st.slots[s]; if (!ps) continue;
+      const e = ps.edge, rp = ps.repeat;
+      if (G.screen === 'title' && e.debug) { openFrames(G.frameTab); return; }
+      if (e.skill) { if (padGoBack()) return; continue; }
+      if (e.pause) { if (padPrimaryAction()) return; continue; }
+      if (e.light) { if (activatePadFocus()) return; continue; }
+      if (e.up || rp.up) { movePadFocus('up'); return; }
+      if (e.down || rp.down) { movePadFocus('down'); return; }
+      if (e.left || rp.left) { movePadFocus('left'); return; }
+      if (e.right || rp.right) { movePadFocus('right'); return; }
+    }
+  }
+
+  function handleBattlePad(st) {
+    for (let s = 0; s < 2; s++) {
+      const ps = st.slots[s]; if (!ps) continue;
+      if (ps.edge.debug) { toggleDebug(); return; }
+      if (ps.edge.pause) { togglePause(true); return; }
+    }
+    for (let side = 0; side < 2; side++) {
+      const ps = padForSide(side); if (!ps) continue;
+      const e = ps.edge, dst = padPress[side];
+      let active = false;
+      for (const d in ps.held) if (ps.held[d]) { active = true; break; }
+      if (!active) for (const k in e) if (e[k]) { active = true; break; }
+      if (active && G.ui.device) G.ui.device[side] = 'pad';
+      if (e.light) dst.light = true;
+      if (e.skill) dst.skill = true;
+      if (e.ult) dst.ult = true;
+      if (e.sub) dst.sub = true;
+      if (e.item) dst.item = true;
+      if (e.summon) dst.summon = true;
+    }
+  }
+
+  function pollGamepad(ts) {
+    if (!padTracker) return;
+    let raw = [];
+    try { if (navigator.getGamepads) raw = navigator.getGamepads() || []; } catch (e) { raw = []; }
+    padState = padTracker.update(raw, ts);
+    let padActivity = false;
+    for (let s = 0; s < 2 && !padActivity; s++) {
+      const ps = padState.slots[s]; if (!ps) continue;
+      for (const d in ps.held) if (ps.held[d]) { padActivity = true; break; }
+      if (!padActivity) for (const k in ps.edge) if (ps.edge[k]) { padActivity = true; break; }
+    }
+    if (padActivity) lastDevice = 'pad';
+    updatePadStatus();
+    // 手柄操作也尝试解锁音频（Electron 桌面版允许免手势自动播放；网页版仍受浏览器手势策略限制）
+    if (!padAudioTried) {
+      for (let s = 0; s < 2 && !padAudioTried; s++) {
+        const ps = padState.slots[s]; if (!ps) continue;
+        for (const k in ps.edge) if (ps.edge[k]) { padAudioTried = true; try { A.unlock(); } catch (e) { /* ignore */ } break; }
+      }
+    }
+    if (G.screen !== padMenuScreen) {
+      padMenuScreen = G.screen;
+      padFocusEl = null; padFocusKey = '';
+      clearPadFocusRing();
+      if (lastDevice === 'pad') padAutoFocus = true;
+    }
+    const modal = padModalEl();
+    if (modal) {
+      handleModalPad(padState, modal);
+    } else if (G.screen === 'battle' && G.battle) {
+      if (G.ui.paused) {
+        if (padAutoFocus && lastDevice === 'pad') ensurePadFocus();
+        padAutoFocus = false;
+        handleMenuPad(padState);
+      } else {
+        padAutoFocus = false;
+        handleBattlePad(padState);
+      }
+    } else if (G.screen === 'title' || G.screen === 'select' || G.screen === 'result') {
+      if (padAutoFocus && lastDevice === 'pad') ensurePadFocus();
+      padAutoFocus = false;
+      handleMenuPad(padState);
+    }
+    updatePadHints();
+  }
+
   // ============================== 主循环 ==============================
   let lastTs = 0, acc = 0, titleT = 0;
 
   function frameLoop(ts) {
     window.requestAnimationFrame(frameLoop);
+    pollGamepad(ts);
     if (G.screen === 'title') {
       if (!lastTs) lastTs = ts;
       const dt = Math.min(64, ts - lastTs); lastTs = ts;
@@ -767,28 +1220,36 @@
     let q;
     try { q = new URLSearchParams(window.location.search); } catch (e) { return false; }
     const demo = q.get('demo'); if (!demo) return false;
+    const qd = q.get('diff');
+    if (qd && DIFF[qd]) { G.diff = qd; refreshTitle(); }
     if (demo === 'howto') { openModal('modal-howto'); return true; }
     if (demo === 'frames') { openFrames(q.get('cid') || 'wa'); return true; }
     if (demo !== 'select' && demo !== 'battle' && demo !== 'pause' && demo !== 'result') return false;
 
+    const demoMode = q.get('mode') === '2p' ? '2p' : 'solo';
+    const demoGod = demoMode !== '2p' && G.diff === 'god';
     const p1ids = (q.get('p1') || 'wa,dan,shu').split(',').filter(function (c) { return D.CHARS[c]; });
     while (p1ids.length < 3) p1ids.push(D.CHAR_LIST[p1ids.length]);
-    const demoMode = q.get('mode') === '2p' ? '2p' : 'solo';
     sel.itemId = D.ITEMS[q.get('item')] ? q.get('item') : 'candy';
     sel.itemId2 = D.ITEMS[q.get('item2')] ? q.get('item2') : sel.itemId;
     sel.summonId = D.SUMMONS[q.get('summon')] ? q.get('summon') : (D.CHARS[p1ids[0] || 'wa'].defaultSummon || 'cat');
     sel.summonId2 = D.SUMMONS[q.get('summon2')] ? q.get('summon2') : sel.summonId;
-    sel.p1 = p1ids.slice(0, 3).map(function (c) { return { charId: c, itemId: sel.itemId, summonId: sel.summonId }; });
+    sel.p1 = p1ids.slice(0, demoGod ? 5 : 3).map(function (c) { return { charId: c, itemId: sel.itemId, summonId: sel.summonId }; });
     sel.infoId = D.CHARS[q.get('info')] ? q.get('info') : sel.p1[0].charId;
+    if (demoGod && q.get('ai')) {
+      const an = parseInt(q.get('ai'), 10);
+      sel.aiCount = (an >= 1 && an <= 3) ? an : 3;
+    }
     openSelect(demoMode);
     const tids = (q.get('team') || (demoMode === '2p' ? 'fen,gou,wa' : '')).split(',').filter(function (c) { return D.CHARS[c]; });
-    if (tids.length === 3) {
-      sel.p2 = tids.slice(0, 3).map(function (c, i) { return { charId: c, itemId: (demoMode === '2p' ? sel.itemId2 : D.CHARS[c].defaultItem), summonId: (demoMode === '2p' ? sel.summonId2 : (D.CHARS[c].defaultSummon || 'cat')) }; });
+    if (tids.length === 3 || (demoGod && tids.length >= 1 && tids.length <= 3)) {
+      sel.p2 = tids.slice(0, 3).map(function (e) { return { charId: e, itemId: (demoMode === '2p' ? sel.itemId2 : D.CHARS[e].defaultItem), summonId: (demoMode === '2p' ? sel.summonId2 : (D.CHARS[e].defaultSummon || 'cat')) }; });
       if (demoMode === '2p') {
         // 给 P2 的 3 位都带上 P2 选定的添加剂与奶伴
         sel.p2.forEach(function (e) { e.itemId = sel.itemId2; e.summonId = sel.summonId2; });
         sel.pick = q.get('pick') === '1' ? 1 : (q.get('pick') === '0' ? 0 : sel.pick);
       }
+      if (demoGod) sel.aiCount = sel.p2.length;
       refreshSelect();
     }
     if (demo === 'select') return true;
@@ -803,9 +1264,9 @@
         f.x = side === 0 ? 400 : C.W - 400; f.facing = side === 0 ? 1 : -1; f.state = 'idle';
         return f;
       };
-      b.active[0] = 0; b.active[1] = 1;
+      b.active[0] = 0; b.active[1] = Math.min(1, b.lineups[1].length - 1);
       b.fighters[0] = mkF(0, 0); b.fighters[0].totalDamageDealt = 52; b.fighters[0].totalHits = 14; b.fighters[0].hp = Math.round(b.fighters[0].maxHp * 0.42);
-      b.fighters[1] = mkF(1, 1); b.fighters[1].totalDamageDealt = 31; b.fighters[1].totalHits = 8; b.fighters[1].hp = 0; b.fighters[1].state = 'ko';
+      b.fighters[1] = mkF(1, b.active[1]); b.fighters[1].totalDamageDealt = 31; b.fighters[1].totalHits = 8; b.fighters[1].hp = 0; b.fighters[1].state = 'ko';
       const c0 = b.lineups[1][0].charId;
       G.matchLog[0] = [];
       G.matchLog[1] = [{ charId: c0, name: D.CHARS[c0].name, dmg: 24, hits: 6, down: true, hp: 0, maxHp: D.CHARS[c0].stats.hp }];
@@ -869,6 +1330,12 @@
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', function () { held = {}; });
     document.addEventListener('pointerdown', function () { A.unlock(); }, { once: true });
+    // 鼠标 / 触摸一介入就收起手柄光标环
+    document.addEventListener('pointerdown', function () {
+      lastDevice = 'kb'; padAutoFocus = false;
+      padFocusEl = null; padFocusKey = '';
+      clearPadFocusRing();
+    });
 
     // 默认演示阵容（对局前选人页每次也都会随机对手）
     sel.p2 = randTeam([]);
@@ -891,5 +1358,7 @@
     state: G, sel: sel, save: save,
     startBattle: startBattle, openSelect: openSelect, openFrames: openFrames, openModal: openModal, closeModal: closeModal,
     togglePause: togglePause, toggleDebug: toggleDebug, finishMatch: finishMatch, refreshTitle: refreshTitle,
+    getPadState: function () { return padState; },
+    getPadFocus: function () { return padFocusKey; },
   };
 })();
